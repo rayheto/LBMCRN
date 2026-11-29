@@ -585,6 +585,17 @@ jobs:
                   ), f"CLI missing-input guard failed: rc={res_missing.returncode}"
 
 
+          def check_unit_tests() -> None:
+              tests_dir = ROOT / "tests"
+              if not tests_dir.is_dir():
+                  return
+              subprocess.run(
+                  [sys.executable, "-m", "unittest", "discover", "-s", str(tests_dir), "-p", "test_*.py", "-v"],
+                  cwd=str(ROOT),
+                  check=True,
+              )
+
+
           def main() -> None:
               check_repo_hygiene()
               check_manifest_and_docs()
@@ -592,6 +603,7 @@ jobs:
               model = check_model_and_numerical_invariants()
               check_negative_guards(model)
               check_cli_e2e()
+              check_unit_tests()
               print(
                   json.dumps(
                       {
@@ -606,6 +618,7 @@ jobs:
                               "model_and_numerical_invariants",
                               "negative_guards",
                               "cli_e2e",
+                              "unit_tests",
                           ],
                       },
                       indent=2,
