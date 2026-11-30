@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/rayheto/LBMCRN/actions/workflows/ci.yml"><img src="https://github.com/rayheto/LBMCRN/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/params-29%2C220-0F766E" alt="29,220 parameters">
   <img src="https://img.shields.io/badge/ESP32--S3%20INT16-133.7%20KB%20%7C%209.07%20ms-B45309" alt="ESP32-S3 INT16 133.7 KB, 9.07 ms">
@@ -197,3 +198,11 @@ python -m unittest discover -s tests -p "test_*.py" -v
 | Training | [`docs/TRAINING.md`](docs/TRAINING.md) | Masked loss (`0.6 s / 480`), `scratch`/`finetune`/`resume` modes |
 | Evaluation | [`docs/EVALUATION.md`](docs/EVALUATION.md) | Frozen `0.4 s / 256` PCM16 protocol, SHA-256 cache, optional metrics |
 | Edge telemetry | [`docs/DEVICE.md`](docs/DEVICE.md) | XIAO ESP32-S3 latency, memory, and integer mask parity |
+
+## Related Repositories
+
+- [GTCRN](https://github.com/Xiaobin-Rong/gtcrn) — Ultra-lightweight causal speech enhancement architecture (included as a reference baseline in our quality and XIAO ESP32-S3 comparisons).
+
+## License
+
+This project is released under the [MIT License](LICENSE). External datasets referenced in [`docs/DATA.md`](docs/DATA.md) remain subject to their respective upstream licenses.
