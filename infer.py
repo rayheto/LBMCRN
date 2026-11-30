@@ -1,7 +1,9 @@
 """Enhance a WAV file or directory with LBMCRN v1.0."""
 import argparse
 from pathlib import Path
+import sys
 
+import numpy as np
 import soundfile as sf
 import torch
 from lbmcrn import LBMCRN, CHECKPOINTS
@@ -30,6 +32,12 @@ def main():
             raise ValueError("Output must differ from input")
         with torch.inference_mode():
             waveform = model(torch.from_numpy(audio[:, 0]).to(args.device))[0].cpu().numpy()
+        peak = float(np.max(np.abs(waveform))) if waveform.size else 0.0
+        if peak > 1.0:
+            print(
+                f"Warning: {path.name} enhanced output peak {peak:.4f} exceeds 1.0 and will clip in PCM_16",
+                file=sys.stderr,
+            )
         output.parent.mkdir(parents=True, exist_ok=True)
         sf.write(output, waveform, sr, subtype="PCM_16")
         print(output)
