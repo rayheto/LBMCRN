@@ -2,24 +2,62 @@
   <img src="assets/overview.png" alt="LBMCRN architecture overview, 29.2K parameters, mono 16 kHz" width="1120">
 </p>
 
+<h1 align="center">LBMCRN</h1>
+
 <p align="center">
-  <a href="#installation">Installation</a> ·
-  <a href="#inference">Inference</a> ·
-  <a href="#quality">Quality</a> ·
-  <a href="#xiao-esp32-s3">XIAO ESP32-S3</a>
+  <strong>29.2K-parameter causal speech enhancement for CPU and ESP32-S3 microcontrollers</strong>
 </p>
 
-Lightweight speech enhancement with low-rank frequency mixing and recurrent temporal modeling.
+<p align="center">
+  <a href="https://github.com/rayheto/LBMCRN/actions/workflows/ci.yml"><img src="https://github.com/rayheto/LBMCRN/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/params-29%2C220-0F766E" alt="29,220 parameters">
+  <img src="https://img.shields.io/badge/ESP32--S3%20INT16-133.7%20KB%20%7C%209.07%20ms-B45309" alt="ESP32-S3 INT16 133.7 KB, 9.07 ms">
+</p>
+
+<p align="center">
+  <a href="#highlights">Highlights</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#offline-inference">Offline Inference</a> ·
+  <a href="#streaming-inference">Streaming</a> ·
+  <a href="#quality">Quality</a> ·
+  <a href="#xiao-esp32-s3">XIAO ESP32-S3</a> ·
+  <a href="#training--evaluation">Training &amp; Eval</a>
+</p>
+
+---
+
+**LBMCRN** is a lightweight, strictly causal speech enhancement model for mono 16 kHz audio. It combines a causal convolutional encoder–decoder with two low-rank frequency-mixing and temporal GRU bottleneck blocks, predicting a complex ratio mask in 29,220 parameters.
+
+## Highlights
+
+- **Ultra-lightweight pure backbone**: **29,220 parameters**, causal 512/256 STFT (32 ms window / 16 ms hop), 16 kHz mono, zero lookahead.
+- **Exact bounded-memory streaming**: `StreamingLBMCRN` maintains a constant 6,288-float state and matches full-file causal inference within `< 1e-5` max absolute error across arbitrary chunk sizes.
+- **Measured on XIAO ESP32-S3**: Frozen INT16 ESP-DL package (**133,680 B**) runs at **9.072 ms median** per 16 ms hop (`56.8%` CPU0, `all_psram`), with **0 / 10,000** frames exceeding the 16 ms deadline and exact 0-LSB mask parity across 64 frames.
+- **End-to-end engineering pipeline**: Includes SHA-256 checkpoint verification, anti-leakage dataset preparation, exact multi-worker training/resume, and checkpoint-keyed evaluation caching.
 
 ## Architecture
 
-LBMCRN combines a causal convolutional encoder–decoder with two recurrent bottleneck blocks. Each block uses a per-channel low-rank frequency map (33 → 8 → 33) and a temporal GRU. A complex ratio mask enhances the spectrum.
+LBMCRN pairs a causal depthwise-separable convolutional encoder–decoder with two recurrent bottleneck blocks. Each bottleneck block applies a per-channel low-rank frequency projection (`33 → 8 → 33`) followed by a temporal GRU, outputting a complex ratio mask applied to the causal STFT spectrum.
 
-| Component | Configuration |
+| Specification | Value |
 | --- | --- |
-| Sample rate | 16 kHz |
-| Analysis window / hop | 512 / 256 samples |
-| Total | 29,220 parameters |
+| Sample rate / channels | 16 kHz, mono |
+| Analysis window / hop | 512 / 256 samples (32 ms / 16 ms) |
+| Parameter count | 29,220 (pure backbone, frozen v1.0) |
+| Streaming state footprint | 6,288 `float32` elements (`O(1)` memory) |
+| Edge deployment profile | INT16 ESP-DL (`all_psram`, `arithmetic_prelu`) |
+
+## Pretrained Artifacts
+
+Frozen v1.0 weights and SHA-256 digests are included in [`checkpoints/`](checkpoints/) and verified automatically on load via [`checkpoints/manifest.json`](checkpoints/manifest.json).
+
+| File | Format | Size | Target / Notes |
+| --- | --- | ---: | --- |
+| `checkpoints/lbmcrn-v1.0.pt` | PyTorch FP32 `state_dict` | 229,032 B | CPU / GPU offline & streaming inference (`strict=True`, `weights_only=True`) |
+| `checkpoints/lbmcrn-v1.0-int16.espdl` | ESP-DL INT16 | 133,680 B | XIAO ESP32-S3 (`all_psram`, channel-expanded `arithmetic_prelu`) |
+
+See [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) for model provenance and evaluation scope.
 
 ## Installation
 
@@ -33,16 +71,25 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Inference
+## Offline Inference
 
-Enhance a WAV file or a directory of WAV files.
+### CLI
+
+Enhance a single WAV file or a directory of WAV files (16 kHz mono input; PCM16 output with identical sample count). Pass `--device cuda` for GPU inference.
 
 ```bash
 python infer.py --input noisy.wav --output output/enhanced.wav
 python infer.py --input noisy_directory --output output/
 ```
 
-Input must be mono audio at 16 kHz. Output is PCM16 with the same sample count. Pass `--device cuda` for GPU inference.
+Quick synthetic smoke test:
+
+```bash
+python test_wavs/generate.py --output /tmp/noisy.wav
+python infer.py --input /tmp/noisy.wav --output /tmp/enhanced.wav
+```
+
+### Python API
 
 ```python
 import torch
@@ -55,29 +102,98 @@ with torch.inference_mode():
     enhanced = model(waveform)
 ```
 
-Pretrained weights are included in `checkpoints/`.
+## Streaming Inference
+
+Use [`StreamingLBMCRN`](stream/README.md) for frame-by-frame (256-sample / 16 ms hop) or arbitrary-chunk causal processing without resetting recurrent or overlap-add state between calls:
+
+```python
+import numpy as np
+from stream import StreamingLBMCRN
+
+streamer = StreamingLBMCRN.from_pretrained(device="cpu")
+
+outputs = []
+for chunk in variable_length_chunks:  # 1D finite float32 chunks at 16 kHz
+    out = streamer.process_chunk(chunk)
+    if len(out) > 0:
+        outputs.append(out)
+
+outputs.append(streamer.flush())  # drains OLA tail; matches exact input length
+enhanced = np.concatenate(outputs)
+
+streamer.reset()  # cleanly reset state for the next utterance
+```
+
+For fixed 256-sample hops (`process_frame`), state buffer shapes, and flush semantics, see [`stream/README.md`](stream/README.md).
 
 ## Quality
 
-Mean scores across **1,792 paired development utterances**, covering FSD50K and DNS5 noise sources, with and without reverberation. Each utterance has equal weight.
+Mean scores across **1,792 paired development utterances** (FSD50K and DNS5 noise sources, with and without reverberation, equal weight per utterance, `0.4 s` burn-in / final `256` samples excluded, PCM16 quantization):
 
 ![Paired quality comparison of LBMCRN, NSNet2, NSNet3 and GTCRN](assets/quality.png)
 
-[Interactive quality table](docs/quality.html) · [Evaluation details](docs/QUALITY_SUMMARY.json)
+| Model | STOI | ESTOI | WB-PESQ | SI-SDR (dB) | SI-SDRi (dB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **LBMCRN v1.0** | 0.8216 | 0.6923 | 1.9751 | 13.21 | +5.19 |
+| NSNet2 | 0.8219 | 0.6978 | 1.9978 | 11.05 | +3.03 |
+| NSNet3 | 0.8448 | 0.7262 | 2.1640 | 13.72 | +5.70 |
+| GTCRN (DNS3) | 0.8436 | 0.7273 | 2.1686 | 13.79 | +5.78 |
 
-All models use identical inputs and scoring regions. LBMCRN and GTCRN use floating-point inference converted to PCM16. GTCRN uses the official DNS3 checkpoint and offline STFT wrapper. NSNet2/3 use recorded device outputs. These development inputs were used during model selection. DNSMOS SIG and human listening results are pending.
+[Interactive quality table](docs/quality.html) · [Raw summary JSON](docs/QUALITY_SUMMARY.json)
+
+> **Scope note:** All models use identical inputs and scoring regions. LBMCRN and GTCRN use FP32 inference converted to PCM16 (GTCRN uses the official DNS3 checkpoint and offline STFT wrapper); NSNet2/3 use recorded device outputs. On the 420-utterance DNS5 subset with raw input SNR `< 6 dB`, LBMCRN scores STOI `0.7021` and SI-SDR `6.36 dB` (below NSNet2 in low-SNR intelligibility). These development inputs were used during model selection; DNSMOS SIG and human listening evaluations remain pending.
 
 ## XIAO ESP32-S3
 
+Measured on XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM) across three independent paced boots and a 10,000-frame continuous soak:
+
 ![XIAO ESP32-S3 runtime and resource comparison](assets/board-cost.png)
 
-LBMCRN v1.0 uses PSRAM for GRU lookup tables and working arrays. It was measured across three independent boots and a 10,000-frame run with zero frames exceeding the 16 ms hop. Baseline rows use historical implementations and configurations. *Memory columns show cold-init dynamic allocations; NSNet3 also uses 19,048 B of static library data. [Measurement details](docs/DEVICE.md).
+| Implementation | Audio / call | Processing time | CPU0 | Package size |
+| --- | ---: | ---: | ---: | ---: |
+| **LBMCRN v1.0 (INT16)** | 16 ms | **9.072 ms** p50 (`0 / 10,000` over 16 ms) | 56.82% | **133,680 B** |
+| NSNet2 (ESP-SR) | 32 ms | 8.503 ms mean | 27.13% | 337,709 B |
+| NSNet3 (ESP-SR FP32) | 16 ms | 11.890 ms mean | 75.00% | 108,740 B |
+| GTCRN (exp. ESP-DL INT16) | 16 ms | 37.500 ms p50 | Unmeasured | Unreported |
 
-## Example audio
+LBMCRN v1.0 allocates GRU lookup tables and working arrays in PSRAM (`0 B` internal SRAM for GRU arrays, `560 B` cold-init internal SRAM increment, `279,656 B` cold-init PSRAM increment). All 16,512 mask values across 64 real-audio frames matched the quantized integer reference with `0` LSB error. Baseline rows use historical implementations and firmware configurations; NSNet3 also uses 19,048 B of static library data. Full on-device PCM quality and I2S acceptance remain pending.
 
-Generate a synthetic test input and enhance it.
+See [`docs/DEVICE.md`](docs/DEVICE.md) and [`docs/DEVICE_RESULTS.json`](docs/DEVICE_RESULTS.json) for full telemetry.
+
+## Training & Evaluation
+
+The repository includes an offline-reproducible data, training, and evaluation pipeline (no external audio archives are bundled):
 
 ```bash
-python test_wavs/generate.py --output /tmp/noisy.wav
-python infer.py --input /tmp/noisy.wav --output /tmp/enhanced.wav
+# 1. Build a deterministic offline DSP smoke dataset (pipeline verification only)
+python -m data.prepare build-micro --output-dir /tmp/lbmcrn_micro --seed 43
+
+# 2. Run a 4-step CPU smoke training and exact resume
+python -m training.trainer --config configs/smoke.json --data-dir /tmp/lbmcrn_micro --output-dir /tmp/lbmcrn_run --device cpu
+
+# 3. Evaluate with checkpoint-bound SHA-256 row caching and HTML report output
+python -m evaluation.runner \
+  --profile smoke \
+  --manifest /tmp/lbmcrn_micro/frozen_splits.json \
+  --split dev --split-role dev --used-for-model-selection \
+  --checkpoint checkpoints/lbmcrn-v1.0.pt \
+  --cache-dir /tmp/lbmcrn_eval_cache \
+  --output-dir /tmp/lbmcrn_eval_smoke
 ```
+
+Run the full unit test suite:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+### Documentation
+
+| Module | Guide | Scope |
+| --- | --- | --- |
+| Model identity | [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) | Frozen v1.0 architecture, scores, and known limitations |
+| Streaming API | [`stream/README.md`](stream/README.md) | Frame/chunk API, state footprint, flush & reset contracts |
+| Data pipeline | [`docs/DATA.md`](docs/DATA.md) | Dataset registry, license boundaries, anti-leakage & exclusion rules |
+| Training | [`docs/TRAINING.md`](docs/TRAINING.md) | Masked loss (`0.6 s / 480`), `scratch`/`finetune`/`resume` modes |
+| Evaluation | [`docs/EVALUATION.md`](docs/EVALUATION.md) | Frozen `0.4 s / 256` PCM16 protocol, SHA-256 cache, optional metrics |
+| Edge telemetry | [`docs/DEVICE.md`](docs/DEVICE.md) | XIAO ESP32-S3 latency, memory, and integer mask parity |
