@@ -1,0 +1,4 @@
+# ESP-IDF build output and generated component downloads
+build/
+firmware/managed_components/
+firmware/sdkconfig.old

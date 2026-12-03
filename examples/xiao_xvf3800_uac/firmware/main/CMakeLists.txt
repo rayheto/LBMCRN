@@ -1,0 +1,1 @@
+idf_component_register(SRCS "main.cpp" INCLUDE_DIRS "." REQUIRES esp-dl kissfft esp_timer esp_psram esp_driver_i2s esp_driver_i2c esp_driver_pcnt esp_driver_gpio esp_hw_support spi_flash usb_device_uac espressif__tinyusb)

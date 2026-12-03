@@ -157,7 +157,9 @@ Measured on XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM) across three independent p
 | NSNet3 (ESP-SR FP32) | 16 ms | 11.890 ms mean | 75.00% | 108,740 B |
 | GTCRN (exp. ESP-DL INT16) | 16 ms | 37.500 ms p50 | Unmeasured | Unreported |
 
-LBMCRN v1.0 allocates GRU lookup tables and working arrays in PSRAM (`0 B` internal SRAM for GRU arrays, `560 B` cold-init internal SRAM increment, `279,656 B` cold-init PSRAM increment). All 16,512 mask values across 64 real-audio frames matched the quantized integer reference with `0` LSB error. Baseline rows use historical implementations and firmware configurations; NSNet3 also uses 19,048 B of static library data. Full on-device PCM quality and I2S acceptance remain pending.
+LBMCRN v1.0 allocates GRU lookup tables and working arrays in PSRAM (`0 B` internal SRAM for GRU arrays, `560 B` cold-init internal SRAM increment, `279,656 B` cold-init PSRAM increment). All 16,512 mask values across 64 real-audio frames matched the quantized integer reference with `0` LSB error. Baseline rows use historical implementations and firmware configurations; NSNet3 also uses 19,048 B of static library data. Full on-device PCM quality remains pending; the end-to-end UAC example documents its measured I2S/UAC transport acceptance.
+
+[`examples/xiao_xvf3800_uac/`](examples/xiao_xvf3800_uac/) is a complete deployment example: the XIAO ESP32-S3 receives XVF3800 CH0 over I2S, runs the frozen INT16 package, exposes mono 16 kHz PCM16 over TinyUSB UAC2, and supports a vendor-control download path with flash, verify and automatic audio recovery.
 
 See [`docs/DEVICE.md`](docs/DEVICE.md) and [`docs/DEVICE_RESULTS.json`](docs/DEVICE_RESULTS.json) for full telemetry.
 
