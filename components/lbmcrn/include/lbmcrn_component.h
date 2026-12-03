@@ -2,7 +2,7 @@
 
 // Standalone LBMCRN v1.0 inference component API (C++17, no exceptions).
 //
-// This header is intentionally free of ESP-IDF, ESP-DL, kissfft, TinyUSB,
+// This header is intentionally free of ESP-IDF, ESP-DL, kissfft, USB-audio,
 // FreeRTOS and board-IO headers. Consumers can include it from any C++17
 // translation unit; the platform backend stays private to the component.
 //
