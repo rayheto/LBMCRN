@@ -200,9 +200,11 @@ with `verify_flash` (133,680 B digest matched).
 - **PCM reference comparison:** against the quantized float32
   `StreamingLBMCRN` reference, `max_abs_diff = 1,689 LSB`,
   `rms_diff = 15.305 LSB`, correlation 0.999395, SNR 27.344 dB; the largest
-  differences are confined to the final flush-tail samples. No same-input
-  INT16 mask reference was available, so integer mask value parity
-  (`max_lsb = 0`) is not claimed.
+  differences are confined to the final flush-tail samples. The same-input
+  INT16 mask reference frozen at
+  `examples/lbmcrn_benchmark/reference/bench_mask_ref_64x258.npy` matches the
+  captured dump exactly: `max_lsb = 0` and zero mismatches over all 16,512
+  values, with `mask_sequence_fnv1a32 = 0xe0a25a76`.
 - **XIAO componentized example:** two consecutive USB-triggered
   flash/verify/audio-recovery cycles passed (stage 3, `bypass = 0`,
   `over_hop = 0`); bypass on/off returned the expected state; a 300 s /
@@ -220,8 +222,9 @@ The benchmark prints a 64-frame INT16 mask digest/exponents and a phase-1 PCM
 digest, and can emit optional full mask/PCM dumps. The host tool
 `examples/lbmcrn_benchmark/host/reference.py --verify-device` parsed the
 on-device dumps and matched the input FNV, mask structure/digests and PCM
-digest. Value-level mask parity still needs a same-input reference from the
-frozen INT16 export pipeline.
+digest. Value-level mask parity is verified against the frozen same-input
+reference (`max_lsb = 0`, zero mismatches across 64 frames / 16,512 values);
+see `examples/lbmcrn_benchmark/reference/README.md` for provenance and hashes.
 
 ## Licensing
 

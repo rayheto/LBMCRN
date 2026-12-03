@@ -157,11 +157,14 @@ Dump run (`LBMCRN_BENCH_DUMP_MASK=1 LBMCRN_BENCH_DUMP_PCM=1`):
   best scale `1.023966`, SNR `27.344 dB`. The largest differences are confined
   to the final flush-tail samples (last 10 samples of hop 511); the per-hop max
   difference is 13 LSB (p50) and 55 LSB (p95).
-- No same-input INT16 mask reference was available from the frozen export
-  pipeline, so integer mask value parity (`max_lsb`) is **not claimed**. The
-  sequence/per-frame digests and exponents are recorded for a later reference
-  comparison. No strict PCM tolerance is defined; the PCM result is reported,
-  not declared a pass against an unspecified threshold.
+- The same-input INT16 mask reference is now frozen at
+  [`reference/bench_mask_ref_64x258.npy`](reference/bench_mask_ref_64x258.npy)
+  and the captured hardware dump matches it exactly: `max_lsb = 0`,
+  `mask_mismatches = 0`, `mask_frame_mismatches = 0` over all `16,512`
+  values, with both the device dump and the reference reporting
+  `mask_sequence_fnv1a32 = 0xe0a25a76`. No strict PCM tolerance is defined;
+  the PCM result is reported, not declared a pass against an unspecified
+  threshold.
 
 ## Numeric verification (mask parity and PCM)
 
@@ -186,11 +189,11 @@ This adds `MASK_DUMP_BEGIN/END` (64 × 258 int16 values in canonical
 real-then-imaginary order) and `PCM_DUMP_BEGIN/END` (131,072 int16 values)
 after phase 1. They do not affect the measured real-time path.
 
-Then verify a captured UART log:
+Then verify a captured UART log against the bundled same-input reference:
 
 ```sh
 python3 examples/lbmcrn_benchmark/host/reference.py --verify-device bench.log \
-  --mask-reference mask_ref.npy \
+  --mask-reference examples/lbmcrn_benchmark/reference/bench_mask_ref_64x258.npy \
   --pcm-reference /tmp/bench_input_reference.wav
 ```
 
@@ -202,10 +205,12 @@ conservation and mask structure. With `--mask-reference` it reports
 `mask_max_lsb` and the mismatch count against a `(64, 258)` int16 reference
 (`.npy` or raw little-endian int16) covering the same 64 model frames. With
 `--pcm-reference` it reports PCM length, `max_abs_diff` and RMS difference;
-add `--pcm-tolerance` for a PASS/FAIL verdict. The mask reference itself must
-come from the frozen INT16 export pipeline. The on-device dump run is complete
-(see above); the same-input mask reference capture is the remaining comparison
-input.
+add `--pcm-tolerance` for a PASS/FAIL verdict. The bundled reference was
+generated from the component's own quantized band codes replayed through the
+frozen INT16 graph export; its provenance and hashes are documented in
+[`reference/README.md`](reference/README.md). Running the command above against
+the captured 2026-12-03 dump reports `mask_max_lsb=0`,
+`mask_mismatches=0`, `mask_frame_mismatches=0` and `OVERALL=PASS`.
 
 ## Host test vector and reference
 
@@ -238,8 +243,10 @@ a captured device log/dump with `--verify-device`.
 - On-device clean and dump runs completed on 2026-12-03 with the results above:
   deterministic output, zero heap drift, zero over-deadline hops, reset replay
   and dual-instance isolation passing, and mask/PCM digests matching between
-  the two builds. Integer mask value parity remains pending a same-input
-  reference from the frozen export pipeline.
+  the two builds.
+- Same-input integer mask parity is verified: all 16,512 values across the 64
+  captured frames match `reference/bench_mask_ref_64x258.npy` with
+  `max_lsb = 0` (`mask_sequence_fnv1a32 = 0xe0a25a76`).
 
 ## Licenses
 

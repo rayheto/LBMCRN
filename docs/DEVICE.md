@@ -45,7 +45,7 @@ The release uses channel-expanded arithmetic PReLU with the original trained slo
 
 Over 64 consecutive real-audio frames, all 16,512 output mask values exactly matched the saved quantized integer reference. The float-to-ONNX mask and state checks also had zero error on the export test.
 
-These checks establish the earlier inline-engine build's integer mask behavior. The componentized benchmark records deterministic mask and PCM digests but has no same-input INT16 mask reference, so value-level mask parity is not claimed for it. Full on-device PCM quality, human listening and multi-hour soak testing remain pending; the componentized I2S-to-UAC2 path completed a 300 s recording acceptance (see [the XIAO example](../examples/xiao_xvf3800_uac/README.md#verification-and-acceptance)).
+These checks establish the earlier inline-engine build's integer mask behavior. The componentized benchmark now also has a frozen same-input INT16 mask reference (`64 x 258` values, `examples/lbmcrn_benchmark/reference/bench_mask_ref_64x258.npy`); the captured hardware dump matches it with `max_lsb = 0` and zero mismatches across all 16,512 values, with `mask_sequence_fnv1a32 = 0xe0a25a76`. Full on-device PCM quality, human listening and multi-hour soak testing remain pending; the componentized I2S-to-UAC2 path completed a 300 s recording acceptance (see [the XIAO example](../examples/xiao_xvf3800_uac/README.md#verification-and-acceptance)).
 
 ## Baseline comparison
 
