@@ -78,7 +78,7 @@
       "track": "public_small_scale",
       "role": "noise",
       "audio_origin": "public_natural_noise",
-      "source_url": "https://github.com/karolpiczak/ESC-50/archive/refs/tags/v2.0.0.tar.gz",
+      "source_url": "https://github.com/karolpiczak/ESC-50/archive/33c8ce9eb2cf0b1c2f8bcf322eb349b6be34dbb6.zip",
       "license": "CC-BY-NC-3.0 (audio) / MIT (metadata and scripts)",
       "redistributable": false,
       "version": "2.0.0",

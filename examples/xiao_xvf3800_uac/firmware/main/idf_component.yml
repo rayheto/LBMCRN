@@ -1,0 +1,10 @@
+dependencies:
+  idf: ">=5.5,<6.0"
+  # ESP-DL 3.3.14 is vendored under components/esp-dl because the accepted r5
+  # build uses local kernels and placement switches on top of the upstream
+  # package. The remaining third-party components are pinned to the versions
+  # used by that build and fetched from the public component registry.
+  espressif/tinyusb: "0.19.0~3"
+  espressif/dl_fft: "0.8.0"
+  espressif/esp_new_jpeg: "1.0.2"
+  espressif/cmake_utilities: "1.4.1"

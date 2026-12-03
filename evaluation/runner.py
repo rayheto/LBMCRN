@@ -6,6 +6,7 @@ import csv
 import html
 import json
 import math
+import pickle
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -16,6 +17,11 @@ import numpy as np
 import soundfile as sf
 import torch
 
+from data.prepare import (
+    get_online_split_length,
+    is_online_mix_manifest,
+    synthesize_online_sample,
+)
 from evaluation.cache import EvalRowCache, make_cache_key, sha256_bytes, sha256_file
 from evaluation.metrics import (
     IMPL_VERSION,
@@ -100,13 +106,29 @@ def _read_mono_16k(path: Path) -> np.ndarray:
     return mono
 
 
+def _load_checkpoint_payload(checkpoint_path: Path) -> Any:
+    """Load a trusted local checkpoint, tolerating full training-state payloads.
+
+    Release weights are plain state-dict wrappers and load under the restricted
+    ``weights_only=True`` unpickler. Exact-resume training checkpoints also store
+    optimizer/scheduler/RNG state, whose NumPy RNG tuple contains an ndarray that
+    the weights-only unpickler rejects. The evaluator only reads a local file the
+    caller explicitly supplied, so fall back to a full trusted pickle load in that
+    case (never load an untrusted checkpoint through this path).
+    """
+    try:
+        return torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    except pickle.UnpicklingError:
+        return torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+
+
 def load_checkpoint_model(checkpoint_path: Path, device: str = "cpu") -> tuple[LBMCRN, str]:
     """Load an LBMCRN checkpoint (.pt) in eval mode and return (model, checkpoint_sha256)."""
     ckpt = Path(checkpoint_path)
     if not ckpt.exists() or not ckpt.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {ckpt}")
     checkpoint_sha256 = sha256_file(ckpt)
-    payload = torch.load(ckpt, map_location="cpu", weights_only=True)
+    payload = _load_checkpoint_payload(ckpt)
 
     if isinstance(payload, dict):
         if "model" in payload and isinstance(payload["model"], dict):
@@ -143,9 +165,29 @@ def _load_manifest_items(
     elif isinstance(doc, dict):
         meta = {
             "schema_version": doc.get("schema_version"),
+            "mix_mode": doc.get("mix_mode", "materialized"),
             "audio_origin": doc.get("audio_origin"),
             "natural_speech_quality_proof": doc.get("natural_speech_quality_proof"),
         }
+        if is_online_mix_manifest(doc):
+            actual_split = str(doc["split"]) if "source_pool" in doc and "split" in doc else split
+            n_mixes = get_online_split_length(doc, actual_split)
+            if max_items is not None:
+                if max_items <= 0:
+                    raise ValueError(f"max_items must be > 0, got {max_items}")
+                n_mixes = min(n_mixes, int(max_items))
+            online_items: list[dict[str, Any]] = [
+                {
+                    "id": f"{actual_split}_online_{idx:06d}",
+                    "scenario": "online",
+                    "online_manifest": doc,
+                    "online_base_dir": base_dir,
+                    "online_split": actual_split,
+                    "online_index": idx,
+                }
+                for idx in range(n_mixes)
+            ]
+            return online_items, manifest_sha256, meta
         if "splits" in doc and isinstance(doc["splits"], dict):
             if split not in doc["splits"]:
                 raise ValueError(
@@ -812,15 +854,34 @@ def run_evaluation(
                 Path(noisy_dir), Path(clean_dir), max_items=max_items
             )
 
+        online_audio_cache: dict[str, np.ndarray] = {}
         for item in items:
             t_item = time.monotonic()
             item_id = str(item["id"])
             scenario = str(item["scenario"])
             try:
-                mix_path = Path(item["mix_path"])
-                clean_path = Path(item["clean_path"])
-                noisy_bytes = mix_path.read_bytes()
-                clean_bytes = clean_path.read_bytes()
+                if "online_manifest" in item:
+                    sample = synthesize_online_sample(
+                        item["online_manifest"],
+                        Path(item["online_base_dir"]),
+                        str(item["online_split"]),
+                        int(item["online_index"]),
+                        audio_cache=online_audio_cache,
+                    )
+                    item_id = str(sample["id"])
+                    scenario = str(sample["scenario"])
+                    noisy = sample["mix"]
+                    clean = sample["clean"]
+                    noisy_bytes = np.ascontiguousarray(noisy, dtype=np.float32).tobytes()
+                    clean_bytes = np.ascontiguousarray(clean, dtype=np.float32).tobytes()
+                else:
+                    mix_path = Path(item["mix_path"])
+                    clean_path = Path(item["clean_path"])
+                    noisy_bytes = mix_path.read_bytes()
+                    clean_bytes = clean_path.read_bytes()
+                    noisy = None
+                    clean = None
+
                 input_sha256 = _compute_pair_input_sha256(
                     item_id, scenario, noisy_bytes, clean_bytes
                 )
@@ -838,8 +899,9 @@ def run_evaluation(
                     row = cached
                     row["cache_hit"] = True
                 else:
-                    noisy = _read_mono_16k(mix_path)
-                    clean = _read_mono_16k(clean_path)
+                    if noisy is None or clean is None:
+                        noisy = _read_mono_16k(Path(item["mix_path"]))
+                        clean = _read_mono_16k(Path(item["clean_path"]))
                     with torch.inference_mode():
                         enh = (
                             model(torch.from_numpy(noisy).to(device))[0]

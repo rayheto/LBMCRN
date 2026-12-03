@@ -38,7 +38,7 @@ Artifacts written to `--output-dir`:
 | Config | Mode | Seq Length | Mask (Burn-in / Tail) | Batch | Peak LR (Cosine) | Grad Clip | Weight Decay | Intended Use |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
 | `configs/smoke.json` | `scratch` | 0.8 s (12,800) | 0.6 s (9,600) / 480 | 2 | `2e-4` -> `2e-6` | `1.0` | `1e-5` | Fast CPU / single-GPU pipeline verification |
-| `configs/public_baseline.json` | `scratch` | 6.6 s (105,600) | 0.6 s (9,600) / 480 | 8 | `2e-4` -> `2e-6` (500-step warmup) | `1.0` | `1e-5` | Public baseline training on natural speech (`data.prepare import-local`) |
+| `configs/public_baseline.json` | `scratch` | 6.6 s (105,600) | 0.6 s (9,600) / 480 | 8 | `2e-4` -> `2e-6` (500-step warmup) | `1.0` | `1e-5` | Public baseline training on natural speech (`data.prepare import-local --mode online-mix --segment-seconds 6.6`) |
 
 > **Baseline vs. Release Weights:** `configs/public_baseline.json` defines a clean, self-contained public baseline recipe that does not rely on private teacher or reference checkpoints. Its outputs must be evaluated independently and must not be conflated with the frozen release weights in `checkpoints/lbmcrn-v1.0.pt`.
 
@@ -74,8 +74,10 @@ Artifacts written to `--output-dir`:
   - Training strictly excludes the first **0.6 s (`9600` samples)** as causal burn-in and the final **`480` samples** as tail exclusion.
   - `validate_train_mask()` rejects any other window (including evaluation windows) with `ValueError`.
 - **Active-Unit Accounting & Empty-Gradient Guard**:
-  - Every call to `compute_masked_loss()` computes a masked time-domain + uncentered STFT loss plus a dedicated low-SNR (`< 6 dB`) term and returns `active_units` (`total_units`, `low_snr_active_units`, `valid_samples_per_item`, `active_samples`, `low_snr_active_samples`).
+  - Every call to `compute_masked_loss()` computes a masked time-domain + uncentered STFT loss plus a dedicated low-SNR (`< 6 dB`) term and returns `active_units` (`total_units`, `low_snr_active_units`, `valid_samples_per_item`, `active_samples`, `low_snr_active_samples`). A low-SNR sample is counted toward `low_snr_active_units` only when its clean target inside the active masked region `[burn_in, T - tail)` has non-trivial speech energy (`RMS > 1e-5`).
   - `verify_supervision_activity()` raises `ValueError` if `low_snr_active_units == 0` across a training window, preventing silent runs where low-SNR supervision never fires.
+- **Segment-Length Fail-Closed Guard**:
+  - `PairedAudioDataset` rejects manifests whose clip/segment length is materially shorter than `seq_len` (zero-padding fraction `> 25%`), preventing accidental training on mostly zero-padded windows (e.g., 1.5 s clips with 6.6 s `seq_len`).
 - **Gradient Clipping**:
   - Global gradient norm is clipped to `grad_clip` (`1.0` default) on every step; both `pre_clip_grad_norm` and `post_clip_grad_norm` are logged to `train_log.jsonl`.
 - **TBPTT Cross-Recording State Isolation**:

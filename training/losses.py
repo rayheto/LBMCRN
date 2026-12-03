@@ -11,6 +11,7 @@ SAMPLE_RATE = 16000
 TRAIN_BURN_IN_SAMPLES = 9600   # 0.6 s at 16 kHz
 TRAIN_TAIL_EXCLUDE = 480       # 30 ms training tail exclusion
 LOW_SNR_THRESHOLD_DB = 6.0
+LOW_SNR_MIN_TARGET_RMS = 1e-5
 MIN_VALID_SAMPLES = 256
 _STFT_EPS = 1e-8
 
@@ -90,6 +91,7 @@ def compute_masked_loss(
     low_snr_weight: float = 0.5,
     stft_weight: float = 0.25,
     low_snr_threshold_db: float = LOW_SNR_THRESHOLD_DB,
+    min_target_rms: float = LOW_SNR_MIN_TARGET_RMS,
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     """Compute masked multi-term speech-enhancement loss and mandatory active-unit counts.
 
@@ -133,7 +135,11 @@ def compute_masked_loss(
             continue
         fval = float(val)
         if math.isfinite(fval) and fval < low_snr_threshold_db:
-            low_snr_idxs.append(idx)
+            tgt_rms = float(
+                torch.sqrt(torch.mean(valid_tgt[idx].detach().float() ** 2)).item()
+            )
+            if tgt_rms > min_target_rms:
+                low_snr_idxs.append(idx)
 
     if low_snr_idxs and low_snr_weight > 0.0:
         low_loss, _, _ = _pair_term_loss(

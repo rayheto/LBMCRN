@@ -1,0 +1,7 @@
+dependencies:
+  idf: ">=5.5,<6.0"
+  # ESP-DL 3.3.14 is vendored at the repository root with the r5 kernels and
+  # placement switches. These are its public registry dependencies.
+  espressif/dl_fft: "0.8.0"
+  espressif/esp_new_jpeg: "1.0.2"
+  espressif/cmake_utilities: "1.4.1"

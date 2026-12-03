@@ -13,6 +13,12 @@ import soundfile as sf
 import torch
 from torch.utils.data import Dataset, Sampler
 
+from data.prepare import (
+    get_online_split_length,
+    is_online_mix_manifest,
+    synthesize_online_sample,
+)
+
 
 def _sha256_file(path: Path) -> str:
     hasher = hashlib.sha256()
@@ -45,7 +51,7 @@ def _fit_waveform_pair(
 
 
 class PairedAudioDataset(Dataset[dict[str, Any]]):
-    """PyTorch Dataset reading M1 frozen_splits.json paired mix/clean WAV files."""
+    """PyTorch Dataset reading M1 frozen_splits.json (materialized WAVs or online deterministic mix)."""
 
     def __init__(
         self,
@@ -56,6 +62,7 @@ class PairedAudioDataset(Dataset[dict[str, Any]]):
         manifest_path: Path | str | None = None,
         crop_offset: int = 0,
         expected_sr: int = 16000,
+        max_zero_pad_fraction: float = 0.25,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.manifest_path = (
@@ -65,25 +72,87 @@ class PairedAudioDataset(Dataset[dict[str, Any]]):
             raise FileNotFoundError(f"Dataset manifest not found: {self.manifest_path}")
         if seq_len <= 0:
             raise ValueError(f"seq_len must be > 0, got {seq_len}")
+        if not (0.0 <= max_zero_pad_fraction <= 1.0):
+            raise ValueError(
+                f"max_zero_pad_fraction must be in [0, 1], got {max_zero_pad_fraction}"
+            )
 
         self.manifest_sha256 = _sha256_file(self.manifest_path)
         self.manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-        splits = self.manifest.get("splits")
-        if not isinstance(splits, dict) or split not in splits:
-            raise ValueError(f"Split {split!r} not found in {self.manifest_path.name}")
-        self.rows: list[dict[str, Any]] = list(splits[split])
-        if not self.rows:
-            raise ValueError(f"Split {split!r} is empty in {self.manifest_path.name}")
-
         self.split = split
         self.seq_len = int(seq_len)
         self.crop_offset = int(crop_offset)
         self.expected_sr = int(expected_sr)
+        self.max_zero_pad_fraction = float(max_zero_pad_fraction)
+        self.online_mix = is_online_mix_manifest(self.manifest)
+        self._audio_cache: dict[str, np.ndarray] = {}
+
+        if self.online_mix:
+            self.rows: list[dict[str, Any]] = []
+            self._online_len = get_online_split_length(self.manifest, split)
+            if self._online_len <= 0:
+                raise ValueError(f"Split {split!r} has 0 online mixes in {self.manifest_path.name}")
+            seg_samples = int(self.manifest["online_mix_spec"]["segment_samples"])
+            self._check_segment_length_guard(seg_samples)
+        else:
+            splits = self.manifest.get("splits")
+            if not isinstance(splits, dict) or split not in splits:
+                raise ValueError(f"Split {split!r} not found in {self.manifest_path.name}")
+            self.rows = list(splits[split])
+            if not self.rows:
+                raise ValueError(f"Split {split!r} is empty in {self.manifest_path.name}")
+            self._online_len = 0
+            clip_lengths: list[int] = []
+            for row in self.rows:
+                if row.get("samples") is not None:
+                    clip_lengths.append(int(row["samples"]))
+                else:
+                    mix_path = self.data_dir / row["mix_relpath"]
+                    if mix_path.is_file():
+                        clip_lengths.append(int(sf.info(mix_path).frames))
+            if clip_lengths:
+                self._check_segment_length_guard(min(clip_lengths))
+
+    def _check_segment_length_guard(self, available_samples: int) -> None:
+        if available_samples < self.seq_len:
+            pad_fraction = float(self.seq_len - available_samples) / float(self.seq_len)
+            if pad_fraction > self.max_zero_pad_fraction:
+                raise ValueError(
+                    f"Segment length mismatch: manifest clip/segment length "
+                    f"{available_samples} samples ({available_samples / self.expected_sr:.2f}s) "
+                    f"is too short for training seq_len={self.seq_len} "
+                    f"({self.seq_len / self.expected_sr:.2f}s); zero-padding fraction "
+                    f"{pad_fraction:.1%} exceeds allowed {self.max_zero_pad_fraction:.0%}. "
+                    f"Re-prepare the manifest with --mode online-mix --segment-seconds "
+                    f"{self.seq_len / self.expected_sr:.2f} or lower seq_len."
+                )
 
     def __len__(self) -> int:
-        return len(self.rows)
+        return self._online_len if self.online_mix else len(self.rows)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        if self.online_mix:
+            sample = synthesize_online_sample(
+                self.manifest,
+                self.manifest_path.parent,
+                self.split,
+                idx % self._online_len,
+                audio_cache=self._audio_cache,
+            )
+            mix_arr, clean_arr = _fit_waveform_pair(
+                sample["mix"], sample["clean"], self.seq_len, offset=self.crop_offset
+            )
+            snr_raw = sample.get("snr_db")
+            snr_db = float(snr_raw) if snr_raw is not None else float("nan")
+            return {
+                "id": str(sample["id"]),
+                "recording_id": str(sample["recording_id"]),
+                "scenario": str(sample["scenario"]),
+                "mix": torch.from_numpy(mix_arr),
+                "clean": torch.from_numpy(clean_arr),
+                "snr_db": snr_db,
+            }
+
         row = self.rows[idx % len(self.rows)]
         mix_path = self.data_dir / row["mix_relpath"]
         clean_path = self.data_dir / row["clean_relpath"]

@@ -27,6 +27,15 @@ EXPECTED_SAMPLE_RATE = 16000
 REQUIRED_SCENARIOS = ("noisy", "reverb", "clean", "noise_only", "pause_onset")
 MIN_PAUSE_PREFIX_SECONDS = 3.0
 SUPPORTED_AUDIO_SUFFIXES = (".wav", ".flac")
+ONLINE_MIX_MODE = "online_deterministic"
+ONLINE_NOISE_MIN_RMS = 1e-4
+DEFAULT_ONLINE_SCENARIO_WEIGHTS: dict[str, float] = {
+    "noisy": 0.45,
+    "reverb": 0.25,
+    "pause_onset": 0.15,
+    "clean": 0.08,
+    "noise_only": 0.07,
+}
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -273,27 +282,250 @@ class FrozenSplitWriter:
 
 def _write_frozen_manifests(output_dir: Path, manifest: dict[str, Any]) -> str:
     """Write frozen_splits.json plus immutable dev_manifest.json and test_manifest.json."""
-    dev_payload = {
-        "schema_version": manifest["schema_version"],
-        "split": "dev",
-        "seed": manifest["seed"],
-        "audio_origin": manifest["audio_origin"],
-        "natural_speech_quality_proof": manifest["natural_speech_quality_proof"],
-        "exclusion_sha256": manifest["exclusion_sha256"],
-        "items": manifest["splits"]["dev"],
-    }
-    test_payload = {
-        "schema_version": manifest["schema_version"],
-        "split": "test",
-        "seed": manifest["seed"],
-        "audio_origin": manifest["audio_origin"],
-        "natural_speech_quality_proof": manifest["natural_speech_quality_proof"],
-        "exclusion_sha256": manifest["exclusion_sha256"],
-        "items": manifest["splits"]["test"],
-    }
+    if is_online_mix_manifest(manifest):
+        spec = manifest["online_mix_spec"]
+        dev_payload: dict[str, Any] = {
+            "schema_version": manifest["schema_version"],
+            "mix_mode": ONLINE_MIX_MODE,
+            "split": "dev",
+            "seed": manifest["seed"],
+            "sample_rate": manifest["sample_rate"],
+            "audio_origin": manifest["audio_origin"],
+            "natural_speech_quality_proof": manifest["natural_speech_quality_proof"],
+            "rir_origin": manifest.get("rir_origin", "synthetic_room_ir"),
+            "exclusion_sha256": manifest["exclusion_sha256"],
+            "online_mix_spec": spec,
+            "source_pool": manifest["source_pools"]["dev"],
+            "num_mixes": int(spec["split_num_mixes"]["dev"]),
+        }
+        test_payload: dict[str, Any] = {
+            "schema_version": manifest["schema_version"],
+            "mix_mode": ONLINE_MIX_MODE,
+            "split": "test",
+            "seed": manifest["seed"],
+            "sample_rate": manifest["sample_rate"],
+            "audio_origin": manifest["audio_origin"],
+            "natural_speech_quality_proof": manifest["natural_speech_quality_proof"],
+            "rir_origin": manifest.get("rir_origin", "synthetic_room_ir"),
+            "exclusion_sha256": manifest["exclusion_sha256"],
+            "online_mix_spec": spec,
+            "source_pool": manifest["source_pools"]["test"],
+            "num_mixes": int(spec["split_num_mixes"]["test"]),
+        }
+    else:
+        dev_payload = {
+            "schema_version": manifest["schema_version"],
+            "split": "dev",
+            "seed": manifest["seed"],
+            "audio_origin": manifest["audio_origin"],
+            "natural_speech_quality_proof": manifest["natural_speech_quality_proof"],
+            "exclusion_sha256": manifest["exclusion_sha256"],
+            "items": manifest["splits"]["dev"],
+        }
+        test_payload = {
+            "schema_version": manifest["schema_version"],
+            "split": "test",
+            "seed": manifest["seed"],
+            "audio_origin": manifest["audio_origin"],
+            "natural_speech_quality_proof": manifest["natural_speech_quality_proof"],
+            "exclusion_sha256": manifest["exclusion_sha256"],
+            "items": manifest["splits"]["test"],
+        }
     FrozenSplitWriter(output_dir / "dev_manifest.json").write(dev_payload)
     FrozenSplitWriter(output_dir / "test_manifest.json").write(test_payload)
     return FrozenSplitWriter(output_dir / "frozen_splits.json").write(manifest)
+
+
+def is_online_mix_manifest(manifest: dict[str, Any]) -> bool:
+    """Return True if manifest uses online deterministic mixing from frozen source pools."""
+    return isinstance(manifest, dict) and manifest.get("mix_mode") == ONLINE_MIX_MODE
+
+
+def get_online_split_length(manifest: dict[str, Any], split: str) -> int:
+    """Return the deterministic number of synthesized mixes for a split in an online-mix manifest."""
+    if not is_online_mix_manifest(manifest):
+        raise ValueError("Manifest is not an online_deterministic manifest")
+    if "source_pool" in manifest and "num_mixes" in manifest:
+        if manifest.get("split") != split:
+            raise ValueError(
+                f"Single-split online manifest is for split {manifest.get('split')!r}, not {split!r}"
+            )
+        return int(manifest["num_mixes"])
+    spec = manifest.get("online_mix_spec") or {}
+    counts = spec.get("split_num_mixes") or {}
+    if split not in counts:
+        raise ValueError(f"Split {split!r} not found in online_mix_spec.split_num_mixes")
+    return int(counts[split])
+
+
+def _ensure_source_symlink(link_path: Path, target_dir: Path) -> None:
+    """Create or verify a symlink pointing to the resolved source audio root."""
+    resolved_target = target_dir.resolve()
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+    if link_path.is_symlink():
+        if link_path.resolve() == resolved_target:
+            return
+        link_path.unlink()
+    elif link_path.exists():
+        raise FileExistsError(
+            f"Cannot create source symlink {link_path}: non-symlink path already exists"
+        )
+    os.symlink(resolved_target, link_path, target_is_directory=True)
+
+
+def _serialize_source_pool(items: list[dict[str, Any]], role: str) -> list[dict[str, Any]]:
+    """Serialize scanned source items into relative-path manifest pool entries."""
+    out: list[dict[str, Any]] = []
+    for item in items:
+        relpath = f"sources/{role}/{item['relpath']}"
+        _check_relative_path(relpath, f"{role}.relpath")
+        out.append(
+            {
+                "clip_id": str(item["clip_id"]),
+                "entity_id": str(item["entity_id"]),
+                "relpath": relpath,
+                "file_sha256": str(item["file_sha256"]),
+                "content_sha256": str(item["content_sha256"]),
+                "num_samples": int(item["samples"]),
+                "duration_sec": float(item["duration_s"]),
+            }
+        )
+    return out
+
+
+def validate_online_mix_manifest(
+    manifest: dict[str, Any],
+    *,
+    base_dir: Path | None = None,
+    exclusion_ids: set[str] | frozenset[str] = frozenset(),
+    exclusion_sha256: str = HISTORICAL_EXCLUSION_SHA256,
+    exclusion_content_shas: set[str] | frozenset[str] | None = None,
+    exclusion_file_shas: set[str] | frozenset[str] | None = None,
+) -> None:
+    """Validate online-mix manifest schema, zero cross-split leakage, exclusions, and source SHAs."""
+    if not is_online_mix_manifest(manifest):
+        raise ValueError(f"Expected mix_mode={ONLINE_MIX_MODE!r}, got {manifest.get('mix_mode')!r}")
+    if not is_valid_sha256_hex(exclusion_sha256):
+        raise ValueError(f"Invalid exclusion SHA-256: {exclusion_sha256!r}")
+
+    leaked = contains_private_path(json.dumps(manifest, sort_keys=True))
+    if leaked is not None:
+        raise ValueError(f"Private path {leaked!r} leaked into online-mix manifest")
+
+    spec = manifest.get("online_mix_spec")
+    if not isinstance(spec, dict):
+        raise ValueError("Missing or invalid online_mix_spec in online-mix manifest")
+    sr = int(spec.get("sample_rate", 0))
+    if sr != EXPECTED_SAMPLE_RATE:
+        raise ValueError(f"Invalid sample_rate in online_mix_spec: {sr}")
+    seg_sec = float(spec.get("segment_seconds", 0.0))
+    pause_sec = float(spec.get("pause_prefix_seconds", 0.0))
+    seg_samples = int(spec.get("segment_samples", 0))
+    if pause_sec <= MIN_PAUSE_PREFIX_SECONDS:
+        raise ValueError(
+            f"pause_prefix_seconds must be > {MIN_PAUSE_PREFIX_SECONDS}s, got {pause_sec}"
+        )
+    if seg_sec <= pause_sec:
+        raise ValueError(
+            f"segment_seconds ({seg_sec}s) must be > pause_prefix_seconds ({pause_sec}s)"
+        )
+    if seg_samples != int(round(seg_sec * sr)):
+        raise ValueError(
+            f"segment_samples ({seg_samples}) != round(segment_seconds * sample_rate) "
+            f"({int(round(seg_sec * sr))})"
+        )
+
+    split_num_mixes = spec.get("split_num_mixes")
+    if not isinstance(split_num_mixes, dict):
+        raise ValueError("Missing split_num_mixes in online_mix_spec")
+
+    source_pools = manifest.get("source_pools")
+    if not isinstance(source_pools, dict):
+        raise ValueError("Missing source_pools in online-mix manifest")
+
+    excl_content = set(exclusion_content_shas or ())
+    excl_files = set(exclusion_file_shas or ()) | excl_content
+    seen: dict[str, dict[str, str]] = {
+        "speech_entity": {},
+        "noise_entity": {},
+        "rir_entity": {},
+        "file_sha256": {},
+        "content_sha256": {},
+    }
+
+    has_any_rir = any(
+        bool((source_pools.get(s) or {}).get("rir")) for s in ("train", "dev", "test")
+    )
+    for split_name in ("train", "dev", "test"):
+        n_mixes = int(split_num_mixes.get(split_name, 0))
+        if n_mixes < 1:
+            raise ValueError(f"split_num_mixes[{split_name!r}] must be >= 1, got {n_mixes}")
+        pool = source_pools.get(split_name)
+        if not isinstance(pool, dict):
+            raise ValueError(f"Missing source pool for split {split_name!r}")
+
+        required_roles = ("speech", "noise", "rir") if has_any_rir else ("speech", "noise")
+        for role in required_roles:
+            entries = pool.get(role)
+            if not isinstance(entries, list) or len(entries) == 0:
+                raise ValueError(f"Empty {role} source pool in split {split_name!r}")
+
+        for role in ("speech", "noise", "rir"):
+            entries = pool.get(role) or []
+            if not isinstance(entries, list):
+                raise ValueError(f"Invalid {role} pool in split {split_name!r}")
+            ent_bucket = f"{role}_entity"
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    raise ValueError(f"Invalid pool entry in {split_name}.{role}")
+                relpath = str(entry.get("relpath", ""))
+                _check_relative_path(relpath, f"{split_name}.{role}.relpath")
+                clip_id = str(entry.get("clip_id", ""))
+                entity_id = str(entry.get("entity_id", ""))
+                fsha = str(entry.get("file_sha256", "")).lower()
+                csha = str(entry.get("content_sha256", "")).lower()
+                if not clip_id or not entity_id:
+                    raise ValueError(f"Missing clip_id/entity_id in {split_name}.{role}")
+                if not is_valid_sha256_hex(fsha) or not is_valid_sha256_hex(csha):
+                    raise ValueError(f"Invalid SHA-256 in {split_name}.{role}:{clip_id}")
+
+                if clip_id in exclusion_ids or relpath in exclusion_ids:
+                    raise ValueError(
+                        f"Exclusion violation: {clip_id} in EXCLUSION.json entered {split_name}.{role}"
+                    )
+                if fsha in excl_files:
+                    raise ValueError(
+                        f"Exclusion SHA violation: {clip_id} matches blacklisted file_sha256 in {split_name}.{role}"
+                    )
+                if csha in excl_content:
+                    raise ValueError(
+                        f"Exclusion SHA violation: {clip_id} matches blacklisted content_sha256 in {split_name}.{role}"
+                    )
+
+                for key_name, val in (
+                    (ent_bucket, entity_id),
+                    ("file_sha256", fsha),
+                    ("content_sha256", csha),
+                ):
+                    prev = seen[key_name].get(val)
+                    if prev is not None and prev != split_name:
+                        raise ValueError(
+                            f"Data leakage detected: {key_name}={val!r} shared between {prev} and {split_name}"
+                        )
+                    seen[key_name][val] = split_name
+
+                if base_dir is not None:
+                    abs_path = base_dir / relpath
+                    if not abs_path.is_file():
+                        raise FileNotFoundError(
+                            f"Missing source audio file for {split_name}.{role}: {relpath}"
+                        )
+                    actual_fsha = sha256_file(abs_path)
+                    if actual_fsha != fsha:
+                        raise ValueError(
+                            f"Source file SHA-256 mismatch for {relpath}: "
+                            f"{actual_fsha} != {fsha}"
+                        )
 
 
 def _fit_waveform(wav: np.ndarray, target_len: int, rng: np.random.Generator) -> np.ndarray:
@@ -622,6 +854,351 @@ def _partition_entities(
     }
 
 
+def _load_cached_mono_16k(
+    path: Path,
+    expected_sr: int,
+    audio_cache: dict[str, np.ndarray] | None,
+    max_cache_items: int = 256,
+) -> np.ndarray:
+    """Read a 16 kHz mono float32 waveform, optionally using a bounded per-worker cache."""
+    key = str(path)
+    if audio_cache is not None and key in audio_cache:
+        return audio_cache[key]
+    wav, sr = sf.read(path, dtype="float32", always_2d=True)
+    if sr != expected_sr:
+        raise ValueError(f"Expected {expected_sr} Hz audio, got {sr} Hz in {path.name}")
+    if wav.ndim != 2 or wav.shape[1] != 1:
+        raise ValueError(f"Expected mono audio, got shape {wav.shape} in {path.name}")
+    mono = np.ascontiguousarray(wav[:, 0], dtype=np.float32)
+    if mono.size == 0 or not np.isfinite(mono).all():
+        raise ValueError(f"Empty or non-finite audio in {path.name}")
+    if audio_cache is not None:
+        if len(audio_cache) >= max_cache_items:
+            audio_cache.pop(next(iter(audio_cache)))
+        audio_cache[key] = mono
+    return mono
+
+
+def _wav_rms(wav: np.ndarray) -> float:
+    if wav.size == 0:
+        return 0.0
+    return float(np.sqrt(np.mean(wav.astype(np.float64) ** 2)))
+
+
+def _sample_active_crop(
+    wav: np.ndarray,
+    crop_len: int,
+    rng: np.random.Generator,
+    *,
+    min_rms: float = 0.0,
+    max_retries: int = 8,
+) -> np.ndarray:
+    """Deterministically crop crop_len samples from wav, retrying silent regions up to max_retries."""
+    n = wav.size
+    if n <= crop_len:
+        return wav.copy()
+    best_crop: np.ndarray | None = None
+    best_rms = -1.0
+    attempts = max(1, max_retries) if min_rms > 0.0 else 1
+    for _ in range(attempts):
+        start = int(rng.integers(0, n - crop_len + 1))
+        crop = wav[start : start + crop_len]
+        rms = _wav_rms(crop)
+        if rms >= min_rms:
+            return crop.copy()
+        if rms > best_rms:
+            best_rms = rms
+            best_crop = crop
+    assert best_crop is not None
+    return best_crop.copy()
+
+
+def _crossfade_append(acc: np.ndarray, chunk: np.ndarray, fade_samples: int = 160) -> np.ndarray:
+    """Concatenate chunk onto acc with a short linear crossfade and bounded RMS level matching."""
+    if acc.size == 0:
+        return chunk.copy()
+    if chunk.size == 0:
+        return acc
+    ref_rms = _wav_rms(acc)
+    chk_rms = _wav_rms(chunk)
+    if ref_rms > 1e-5 and chk_rms > 1e-5:
+        gain = float(np.clip(ref_rms / chk_rms, 0.5, 2.0))
+        chunk = (chunk * gain).astype(np.float32)
+    fade = min(int(fade_samples), acc.size // 4, chunk.size // 4)
+    if fade <= 1:
+        return np.concatenate([acc, chunk]).astype(np.float32)
+    w_out = np.linspace(1.0, 0.0, fade, dtype=np.float32)
+    w_in = 1.0 - w_out
+    blended = acc[-fade:] * w_out + chunk[:fade] * w_in
+    return np.concatenate([acc[:-fade], blended, chunk[fade:]]).astype(np.float32)
+
+
+def _assemble_active_segment(
+    pool: list[dict[str, Any]],
+    base_dir: Path,
+    target_len: int,
+    sr: int,
+    rng: np.random.Generator,
+    *,
+    min_rms: float = 0.0,
+    max_retries: int = 8,
+    audio_cache: dict[str, np.ndarray] | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Assemble a full target_len waveform from a split's source pool with no right-side zero-padding."""
+    if not pool:
+        raise ValueError("Cannot assemble waveform from empty source pool")
+
+    first_idx = int(rng.integers(0, len(pool)))
+    primary = pool[first_idx]
+    first_wav = _load_cached_mono_16k(base_dir / primary["relpath"], sr, audio_cache)
+
+    if first_wav.size >= target_len:
+        seg = _sample_active_crop(
+            first_wav, target_len, rng, min_rms=min_rms, max_retries=max_retries
+        )
+        return seg, primary
+
+    fade_samples = min(160, max(16, target_len // 100))
+    acc = first_wav.copy()
+    guard = 0
+    while acc.size < target_len and guard < 64:
+        guard += 1
+        next_item = pool[int(rng.integers(0, len(pool)))]
+        next_wav = _load_cached_mono_16k(base_dir / next_item["relpath"], sr, audio_cache)
+        needed = target_len - acc.size + fade_samples
+        if next_wav.size > needed:
+            chunk = _sample_active_crop(
+                next_wav, needed, rng, min_rms=min_rms, max_retries=max_retries
+            )
+        else:
+            chunk = next_wav
+        acc = _crossfade_append(acc, chunk, fade_samples=fade_samples)
+
+    if acc.size < target_len:
+        reps = (target_len + max(acc.size, 1) - 1) // max(acc.size, 1)
+        acc = np.tile(acc, reps)
+    return np.ascontiguousarray(acc[:target_len], dtype=np.float32), primary
+
+
+def _sample_online_snr_db(
+    rng: np.random.Generator,
+    spec: dict[str, Any],
+    *,
+    sample_index: int,
+    scenario: str,
+) -> float:
+    low_prob = float(spec.get("low_snr_prob", 0.5))
+    low_lo, low_hi = spec.get("low_snr_db_range", [-5.0, 5.5])
+    full_lo, full_hi = spec.get("snr_db_range", [-5.0, 20.0])
+    # Guarantee early indices cover low-SNR supervision even in tiny smoke/unit tests.
+    if sample_index < len(REQUIRED_SCENARIOS) and scenario in ("noisy", "reverb", "pause_onset"):
+        return round(float(rng.uniform(max(float(low_lo), -2.0), min(float(low_hi), 5.0))), 4)
+    if float(rng.random()) < low_prob:
+        return round(float(rng.uniform(float(low_lo), float(low_hi))), 4)
+    return round(float(rng.uniform(float(low_hi), float(full_hi))), 4)
+
+
+def synthesize_online_sample(
+    manifest: dict[str, Any],
+    base_dir: Path,
+    split: str,
+    sample_index: int,
+    *,
+    audio_cache: dict[str, np.ndarray] | None = None,
+) -> dict[str, Any]:
+    """Deterministically synthesize one full-length training/eval sample from an online-mix manifest.
+
+    RNG is seeded purely via SHA-256(seed, split, sample_index) so outputs are bit-for-bit
+    identical across num_workers=0, num_workers>0, and cross-process resume.
+    """
+    if not is_online_mix_manifest(manifest):
+        raise ValueError("synthesize_online_sample requires an online_deterministic manifest")
+
+    spec = manifest["online_mix_spec"]
+    sr = int(spec["sample_rate"])
+    target_len = int(spec["segment_samples"])
+    pause_prefix_seconds = float(spec["pause_prefix_seconds"])
+    seed = int(manifest["seed"])
+    idx = int(sample_index)
+
+    if "source_pool" in manifest:
+        if manifest.get("split") != split:
+            raise ValueError(
+                f"Single-split online manifest is for split {manifest.get('split')!r}, not {split!r}"
+            )
+        pool = manifest["source_pool"]
+    else:
+        pools = manifest.get("source_pools") or {}
+        if split not in pools:
+            raise ValueError(f"Split {split!r} not found in manifest source_pools")
+        pool = pools[split]
+
+    sp_pool = pool["speech"]
+    no_pool = pool["noise"]
+    rr_pool = pool.get("rir") or []
+
+    digest = hashlib.sha256(
+        f"lbmcrn-online-v1|{seed}|{split}|{idx}".encode("utf-8")
+    ).digest()
+    rng = np.random.default_rng(np.frombuffer(digest, dtype=np.uint64))
+
+    if idx < len(REQUIRED_SCENARIOS):
+        scenario = REQUIRED_SCENARIOS[idx]
+    else:
+        weights_map = spec.get("scenario_weights") or DEFAULT_ONLINE_SCENARIO_WEIGHTS
+        scen_names = list(REQUIRED_SCENARIOS)
+        probs = np.array([float(weights_map.get(s, 0.0)) for s in scen_names], dtype=np.float64)
+        total_p = float(np.sum(probs))
+        if total_p <= 0.0:
+            probs = np.full(len(scen_names), 1.0 / len(scen_names), dtype=np.float64)
+        else:
+            probs /= total_p
+        scenario = str(scen_names[int(rng.choice(len(scen_names), p=probs))])
+
+    snr_db: float | None = None
+    pause_s = 0.0
+    speaker_id: str | None = None
+    noise_id: str | None = None
+    rir_id: str | None = None
+    recording_id = f"{split}_{scenario}_{idx:06d}"
+
+    if scenario == "pause_onset":
+        prefix_n = int(round(pause_prefix_seconds * sr))
+        tail_n = target_len - prefix_n
+        if tail_n <= 0:
+            raise ValueError(
+                f"segment_samples ({target_len}) must exceed pause_prefix samples ({prefix_n})"
+            )
+        speech_tail, sp_item = _assemble_active_segment(
+            sp_pool, base_dir, tail_n, sr, rng, min_rms=1e-4, audio_cache=audio_cache
+        )
+        speech = np.concatenate([np.zeros(prefix_n, dtype=np.float32), speech_tail])
+
+        # Retry bounded number of times so both leading pause noise and tail noise are non-silent.
+        best_noise: np.ndarray | None = None
+        best_no_item: dict[str, Any] | None = None
+        best_min_rms = -1.0
+        for _ in range(8):
+            cand_noise, cand_no_item = _assemble_active_segment(
+                no_pool,
+                base_dir,
+                target_len,
+                sr,
+                rng,
+                min_rms=ONLINE_NOISE_MIN_RMS,
+                audio_cache=audio_cache,
+            )
+            r_min = min(_wav_rms(cand_noise[:prefix_n]), _wav_rms(cand_noise[prefix_n:]))
+            if r_min >= ONLINE_NOISE_MIN_RMS:
+                best_noise = cand_noise
+                best_no_item = cand_no_item
+                break
+            if r_min > best_min_rms:
+                best_min_rms = r_min
+                best_noise = cand_noise
+                best_no_item = cand_no_item
+        assert best_noise is not None and best_no_item is not None
+        noise = best_noise
+        no_item = best_no_item
+
+        snr_db = _sample_online_snr_db(rng, spec, sample_index=idx, scenario=scenario)
+        active_noise = _scale_noise_to_snr(speech_tail, noise[prefix_n:], snr_db)
+        n_scale = float(
+            np.sqrt(
+                np.mean(active_noise.astype(np.float64) ** 2)
+                / max(float(np.mean(noise[prefix_n:].astype(np.float64) ** 2)), 1e-12)
+            )
+        )
+        mix = (speech + noise * n_scale).astype(np.float32)
+        pause_s = pause_prefix_seconds
+        speaker_id = str(sp_item["entity_id"])
+        noise_id = str(no_item["entity_id"])
+        recording_id = str(sp_item["clip_id"])
+    elif scenario == "clean":
+        speech, sp_item = _assemble_active_segment(
+            sp_pool, base_dir, target_len, sr, rng, min_rms=1e-4, audio_cache=audio_cache
+        )
+        mix = speech.copy()
+        speaker_id = str(sp_item["entity_id"])
+        recording_id = str(sp_item["clip_id"])
+    elif scenario == "noise_only":
+        noise, no_item = _assemble_active_segment(
+            no_pool,
+            base_dir,
+            target_len,
+            sr,
+            rng,
+            min_rms=ONLINE_NOISE_MIN_RMS,
+            audio_cache=audio_cache,
+        )
+        speech = np.zeros(target_len, dtype=np.float32)
+        mix = noise.copy()
+        noise_id = str(no_item["entity_id"])
+        recording_id = str(no_item["clip_id"])
+    elif scenario == "reverb":
+        speech, sp_item = _assemble_active_segment(
+            sp_pool, base_dir, target_len, sr, rng, min_rms=1e-4, audio_cache=audio_cache
+        )
+        noise, no_item = _assemble_active_segment(
+            no_pool,
+            base_dir,
+            target_len,
+            sr,
+            rng,
+            min_rms=ONLINE_NOISE_MIN_RMS,
+            audio_cache=audio_cache,
+        )
+        if rr_pool:
+            rr_item = rr_pool[int(rng.integers(0, len(rr_pool)))]
+            rir_wav = _load_cached_mono_16k(base_dir / rr_item["relpath"], sr, audio_cache)
+            rir_id = str(rr_item["entity_id"])
+        else:
+            decay = float(rng.uniform(60.0, 220.0))
+            rir_wav = _make_synthetic_rir(decay_samples=decay)
+            rir_id = f"synthetic_rir_{split}_{idx:06d}"
+        rev_speech = _convolve_rir(speech, rir_wav)
+        snr_db = _sample_online_snr_db(rng, spec, sample_index=idx, scenario=scenario)
+        scaled_noise = _scale_noise_to_snr(rev_speech, noise, snr_db)
+        mix = (rev_speech + scaled_noise).astype(np.float32)
+        speaker_id = str(sp_item["entity_id"])
+        noise_id = str(no_item["entity_id"])
+        recording_id = str(sp_item["clip_id"])
+    else:
+        speech, sp_item = _assemble_active_segment(
+            sp_pool, base_dir, target_len, sr, rng, min_rms=1e-4, audio_cache=audio_cache
+        )
+        noise, no_item = _assemble_active_segment(
+            no_pool,
+            base_dir,
+            target_len,
+            sr,
+            rng,
+            min_rms=ONLINE_NOISE_MIN_RMS,
+            audio_cache=audio_cache,
+        )
+        snr_db = _sample_online_snr_db(rng, spec, sample_index=idx, scenario=scenario)
+        scaled_noise = _scale_noise_to_snr(speech, noise, snr_db)
+        mix = (speech + scaled_noise).astype(np.float32)
+        speaker_id = str(sp_item["entity_id"])
+        noise_id = str(no_item["entity_id"])
+        recording_id = str(sp_item["clip_id"])
+
+    mix, speech, _ = _apply_peak_headroom(mix, speech, max_peak=0.85)
+    return {
+        "id": f"{split}_{scenario}_{idx:06d}",
+        "recording_id": recording_id,
+        "scenario": scenario,
+        "mix": np.ascontiguousarray(mix, dtype=np.float32),
+        "clean": np.ascontiguousarray(speech, dtype=np.float32),
+        "snr_db": snr_db,
+        "speaker_id": speaker_id,
+        "noise_id": noise_id,
+        "rir_id": rir_id,
+        "pause_prefix_seconds": pause_s,
+        "samples": target_len,
+    }
+
+
 def import_local_dataset(
     *,
     speech_dir: Path,
@@ -635,14 +1212,35 @@ def import_local_dataset(
     dev_ratio: float = 0.2,
     test_ratio: float = 0.2,
     strict_hygiene: bool = False,
+    mode: str = "materialized",
+    segment_seconds: float = 6.6,
+    train_mixes: int = 1000,
+    dev_mixes: int = 64,
+    test_mixes: int = 64,
+    scenario_weights: dict[str, float] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Ingest local speech/noise/RIR directories with hygiene, exclusion, entity isolation, and frozen mixes."""
+    if mode not in ("materialized", "online-mix"):
+        raise ValueError(f"Invalid import mode {mode!r}; expected 'materialized' or 'online-mix'")
     if audio_origin not in VALID_AUDIO_ORIGINS:
         raise ValueError(f"Invalid audio_origin: {audio_origin!r}")
     if pause_prefix_seconds <= MIN_PAUSE_PREFIX_SECONDS:
         raise ValueError(
             f"pause_prefix_seconds must be > {MIN_PAUSE_PREFIX_SECONDS}s, got {pause_prefix_seconds}"
         )
+    if mode == "online-mix":
+        if segment_seconds <= pause_prefix_seconds:
+            raise ValueError(
+                f"online-mix requires segment_seconds ({segment_seconds}s) > "
+                f"pause_prefix_seconds ({pause_prefix_seconds}s)"
+            )
+        for name, val in (
+            ("train_mixes", train_mixes),
+            ("dev_mixes", dev_mixes),
+            ("test_mixes", test_mixes),
+        ):
+            if int(val) < 1:
+                raise ValueError(f"{name} must be >= 1, got {val}")
 
     exclusion = load_exclusion_list(exclusion_path) if exclusion_path is not None else None
     excl_sha = (
@@ -681,6 +1279,85 @@ def import_local_dataset(
         )
 
     sr = EXPECTED_SAMPLE_RATE
+    if mode == "online-mix":
+        output_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_source_symlink(output_dir / "sources" / "speech", speech_dir)
+        _ensure_source_symlink(output_dir / "sources" / "noise", noise_dir)
+        if rir_dir is not None:
+            _ensure_source_symlink(output_dir / "sources" / "rir", rir_dir)
+
+        source_pools: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        for split in ("train", "dev", "test"):
+            source_pools[split] = {
+                "speech": _serialize_source_pool(speech_splits[split], "speech"),
+                "noise": _serialize_source_pool(noise_splits[split], "noise"),
+                "rir": (
+                    _serialize_source_pool(rir_splits[split], "rir")
+                    if rir_splits is not None
+                    else []
+                ),
+            }
+
+        weights = dict(scenario_weights or DEFAULT_ONLINE_SCENARIO_WEIGHTS)
+        manifest = {
+            "schema_version": "m1-frozen-splits-v1",
+            "mix_mode": ONLINE_MIX_MODE,
+            "audio_origin": audio_origin,
+            "natural_speech_quality_proof": audio_origin == "public_natural_speech",
+            "rir_origin": "imported_rir" if rir_dir is not None else "synthetic_room_ir",
+            "seed": int(seed),
+            "sample_rate": sr,
+            "scenarios": list(REQUIRED_SCENARIOS),
+            "exclusion_sha256": excl_sha,
+            "exclusion_ids": sorted(excl_ids),
+            "exclusion_shas": sorted(excl_content_shas | excl_file_shas),
+            "online_mix_spec": {
+                "segment_seconds": round(float(segment_seconds), 6),
+                "segment_samples": int(round(float(segment_seconds) * sr)),
+                "sample_rate": sr,
+                "pause_prefix_seconds": round(float(pause_prefix_seconds), 6),
+                "scenario_weights": weights,
+                "snr_db_range": [-5.0, 20.0],
+                "low_snr_prob": 0.5,
+                "low_snr_db_range": [-5.0, 5.5],
+                "split_num_mixes": {
+                    "train": int(train_mixes),
+                    "dev": int(dev_mixes),
+                    "test": int(test_mixes),
+                },
+            },
+            "source_pools": source_pools,
+        }
+        validate_online_mix_manifest(
+            manifest,
+            base_dir=output_dir,
+            exclusion_ids=excl_ids,
+            exclusion_sha256=excl_sha,
+            exclusion_content_shas=excl_content_shas,
+            exclusion_file_shas=excl_file_shas,
+        )
+        digest = _write_frozen_manifests(output_dir, manifest)
+        report = {
+            "schema_version": "m1-import-report-v1",
+            "mix_mode": ONLINE_MIX_MODE,
+            "manifest_sha256": digest,
+            "audio_origin": audio_origin,
+            "accepted_counts": {
+                "speech": len(speech_items),
+                "noise": len(noise_items),
+                "rir": sum(len(v) for v in rir_splits.values()) if rir_splits is not None else 0,
+            },
+            "rejected": {
+                "speech": speech_rej,
+                "noise": noise_rej,
+                "rir": rir_rej,
+            },
+        }
+        (output_dir / "import_report.json").write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        return manifest, digest
+
     splits: dict[str, list[dict[str, Any]]] = {"train": [], "dev": [], "test": []}
 
     for s_idx, split in enumerate(("train", "dev", "test")):
@@ -964,23 +1641,71 @@ def _cmd_import_local(args: argparse.Namespace) -> int:
             "import-local requires --speech-dir, --noise-dir, and --output-dir (via CLI or --config)"
         )
 
+    resolved_mode = (
+        "online-mix"
+        if args.online_mix
+        else (args.mode if args.mode is not None else str(cfg.get("mode", "materialized")))
+    )
+    resolved_seed = args.seed if args.seed is not None else int(cfg.get("seed", 43))
+    resolved_audio_origin = (
+        args.audio_origin
+        if args.audio_origin is not None
+        else str(cfg.get("audio_origin", "public_natural_speech"))
+    )
+    resolved_pause_prefix = (
+        args.pause_prefix_seconds
+        if args.pause_prefix_seconds is not None
+        else float(cfg.get("pause_prefix_seconds", 3.2))
+    )
+    resolved_strict_hygiene = (
+        args.strict_hygiene
+        if args.strict_hygiene is not None
+        else bool(cfg.get("strict_hygiene", False))
+    )
+    resolved_segment_seconds = (
+        args.segment_seconds
+        if args.segment_seconds is not None
+        else float(cfg.get("segment_seconds", 6.6))
+    )
+    resolved_train_mixes = (
+        args.train_mixes
+        if args.train_mixes is not None
+        else int(cfg.get("train_mixes", 1000))
+    )
+    resolved_dev_mixes = (
+        args.dev_mixes if args.dev_mixes is not None else int(cfg.get("dev_mixes", 64))
+    )
+    resolved_test_mixes = (
+        args.test_mixes if args.test_mixes is not None else int(cfg.get("test_mixes", 64))
+    )
+
     manifest, digest = import_local_dataset(
         speech_dir=speech_dir,
         noise_dir=noise_dir,
         output_dir=output_dir,
         rir_dir=rir_dir,
         exclusion_path=excl_path,
-        seed=args.seed if args.seed is not None else int(cfg.get("seed", 43)),
-        audio_origin=args.audio_origin or cfg.get("audio_origin", "public_natural_speech"),
-        pause_prefix_seconds=args.pause_prefix_seconds,
-        strict_hygiene=args.strict_hygiene,
+        seed=resolved_seed,
+        audio_origin=resolved_audio_origin,
+        pause_prefix_seconds=resolved_pause_prefix,
+        strict_hygiene=resolved_strict_hygiene,
+        mode=resolved_mode,
+        segment_seconds=resolved_segment_seconds,
+        train_mixes=resolved_train_mixes,
+        dev_mixes=resolved_dev_mixes,
+        test_mixes=resolved_test_mixes,
     )
+    if is_online_mix_manifest(manifest):
+        counts = dict(manifest["online_mix_spec"]["split_num_mixes"])
+    else:
+        counts = {k: len(v) for k, v in manifest["splits"].items()}
     summary = {
         "command": "import-local",
+        "mix_mode": manifest.get("mix_mode", "materialized"),
         "audio_origin": manifest["audio_origin"],
         "natural_speech_quality_proof": manifest["natural_speech_quality_proof"],
         "manifest_sha256": digest,
-        "counts": {k: len(v) for k, v in manifest["splits"].items()},
+        "counts": counts,
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
@@ -1000,22 +1725,35 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         excl_content = frozenset(manifest.get("exclusion_shas", []))
         excl_files = excl_content
 
-    validate_splits_and_exclusion(
-        manifest["splits"],
-        exclusion_ids=excl_ids,
-        exclusion_sha256=excl_sha,
-        exclusion_content_shas=excl_content,
-        exclusion_file_shas=excl_files,
-    )
+    if is_online_mix_manifest(manifest):
+        validate_online_mix_manifest(
+            manifest,
+            base_dir=args.manifest.parent,
+            exclusion_ids=excl_ids,
+            exclusion_sha256=excl_sha,
+            exclusion_content_shas=excl_content,
+            exclusion_file_shas=excl_files,
+        )
+        counts = dict(manifest["online_mix_spec"]["split_num_mixes"])
+    else:
+        validate_splits_and_exclusion(
+            manifest["splits"],
+            exclusion_ids=excl_ids,
+            exclusion_sha256=excl_sha,
+            exclusion_content_shas=excl_content,
+            exclusion_file_shas=excl_files,
+        )
+        counts = {k: len(v) for k, v in manifest["splits"].items()}
     digest = sha256_file(args.manifest)
     print(
         json.dumps(
             {
                 "command": "verify",
                 "status": "ok",
+                "mix_mode": manifest.get("mix_mode", "materialized"),
                 "manifest_sha256": digest,
                 "exclusion_sha256": excl_sha,
-                "counts": {k: len(v) for k, v in manifest["splits"].items()},
+                "counts": counts,
             },
             indent=2,
             sort_keys=True,
@@ -1075,10 +1813,16 @@ def build_parser() -> argparse.ArgumentParser:
         p_imp.add_argument("--output-dir", type=str, default=None)
         p_imp.add_argument("--exclusion-json", type=str, default=None)
         p_imp.add_argument("--config", type=Path, default=None)
-        p_imp.add_argument("--seed", type=int, default=43)
-        p_imp.add_argument("--audio-origin", type=str, default="public_natural_speech")
-        p_imp.add_argument("--pause-prefix-seconds", type=float, default=3.2)
-        p_imp.add_argument("--strict-hygiene", action="store_true")
+        p_imp.add_argument("--mode", choices=("materialized", "online-mix"), default=None)
+        p_imp.add_argument("--online-mix", action="store_true", default=False)
+        p_imp.add_argument("--segment-seconds", type=float, default=None)
+        p_imp.add_argument("--train-mixes", type=int, default=None)
+        p_imp.add_argument("--dev-mixes", type=int, default=None)
+        p_imp.add_argument("--test-mixes", type=int, default=None)
+        p_imp.add_argument("--seed", type=int, default=None)
+        p_imp.add_argument("--audio-origin", type=str, default=None)
+        p_imp.add_argument("--pause-prefix-seconds", type=float, default=None)
+        p_imp.add_argument("--strict-hygiene", action="store_true", default=None)
         p_imp.set_defaults(func=_cmd_import_local)
 
     p_ver = sub.add_parser(

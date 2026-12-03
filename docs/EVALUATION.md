@@ -38,6 +38,8 @@ cache_key = sha256(f"{checkpoint_sha256}|{input_sha256}|{protocol_version}|{impl
 - `input_sha256` hashes the utterance identifier, scenario, and raw bytes of both noisy and clean waveforms.
 - Switching checkpoints on identical audio inputs is guaranteed to miss the cache and recompute scores, eliminating stale cross-checkpoint score reuse.
 
+Checkpoint loading accepts both release state-dict wrappers and full `m2-checkpoint-v1` training outputs. The restricted `weights_only=True` unpickler is tried first; because exact-resume checkpoints also store optimizer/scheduler/RNG state (including a NumPy RNG array), a local checkpoint that fails the restricted unpickler is re-read in trusted full-pickle mode. Only evaluate checkpoint files you trust.
+
 ## 3. Evaluation Profiles & Split Honesty
 
 | Profile | Purpose | May satisfy `require_full=True`? |

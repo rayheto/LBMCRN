@@ -157,7 +157,15 @@ Measured on XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM) across three independent p
 | NSNet3 (ESP-SR FP32) | 16 ms | 11.890 ms mean | 75.00% | 108,740 B |
 | GTCRN (exp. ESP-DL INT16) | 16 ms | 37.500 ms p50 | Unmeasured | Unreported |
 
-LBMCRN v1.0 allocates GRU lookup tables and working arrays in PSRAM (`0 B` internal SRAM for GRU arrays, `560 B` cold-init internal SRAM increment, `279,656 B` cold-init PSRAM increment). All 16,512 mask values across 64 real-audio frames matched the quantized integer reference with `0` LSB error. Baseline rows use historical implementations and firmware configurations; NSNet3 also uses 19,048 B of static library data. Full on-device PCM quality and I2S acceptance remain pending.
+LBMCRN v1.0 allocates GRU lookup tables and working arrays in PSRAM (`0 B` internal SRAM for GRU arrays, `560 B` cold-init internal SRAM increment, `279,656 B` cold-init PSRAM increment). In the earlier inline-engine measurement, all 16,512 mask values across 64 real-audio frames matched the quantized integer reference with `0` LSB error. The componentized benchmark now has a frozen same-input INT16 mask reference; its captured dump matches it with `max_lsb = 0` and zero mismatches across all 16,512 values (`mask_sequence_fnv1a32 = 0xe0a25a76`). Baseline rows use historical implementations and firmware configurations; NSNet3 also uses 19,048 B of static library data. Full on-device PCM quality remains pending; the end-to-end UAC example documents its measured I2S/UAC transport acceptance.
+
+[`examples/xiao_xvf3800_uac/`](examples/xiao_xvf3800_uac/) is a complete deployment example built on [`components/lbmcrn`](components/lbmcrn/): the XIAO ESP32-S3 receives XVF3800 CH0 over I2S, runs the frozen INT16 package, exposes mono 16 kHz PCM16 over TinyUSB UAC2, and supports a vendor-control download path with flash, verify and automatic audio recovery. On 2026-12-03 the componentized binary passed two USB-triggered flash/verify/recovery cycles and a 300 s / 4,800,000-sample recording with zero steady-state transport or compute-error increments (9.378 ms mean / 9.635 ms max per 16 ms hop; hop-period processing time, not CPU utilization).
+
+### Standalone component and benchmark
+
+[`components/lbmcrn/`](components/lbmcrn/) packages the inference path as a standalone C++17 ESP-IDF component: opaque instance handles, flash-partition or caller-buffer model loading, caller allocator hooks, explicit status codes, one-hop streaming alignment, `flush()` tail draining with squared-window normalisation, and `clip(rint(float64(y) * 32768))` PCM16 output. It contains no I2S, USB, GPIO or task bindings. The host-side contract test enforces zero real-time allocation, multi-instance isolation and the flush/reset state machine.
+
+[`examples/lbmcrn_benchmark/`](examples/lbmcrn_benchmark/) is a pure-inference ESP-IDF example with no board audio. It runs 512 consecutive hops, checks reset replay determinism and dual-instance isolation, and reports timing, heap-drift and stack evidence over UART. Its on-device run measured zero steady-state heap drift and zero over-deadline hops across 512 hops, with deterministic mask and PCM digests between the clean and dump builds.
 
 See [`docs/DEVICE.md`](docs/DEVICE.md) and [`docs/DEVICE_RESULTS.json`](docs/DEVICE_RESULTS.json) for full telemetry.
 
@@ -198,6 +206,8 @@ python -m unittest discover -s tests -p "test_*.py" -v
 | Training | [`docs/TRAINING.md`](docs/TRAINING.md) | Masked loss (`0.6 s / 480`), `scratch`/`finetune`/`resume` modes |
 | Evaluation | [`docs/EVALUATION.md`](docs/EVALUATION.md) | Frozen `0.4 s / 256` PCM16 protocol, SHA-256 cache, optional metrics |
 | Edge telemetry | [`docs/DEVICE.md`](docs/DEVICE.md) | XIAO ESP32-S3 latency, memory, and integer mask parity |
+| Embedded component | [`components/lbmcrn/README.md`](components/lbmcrn/README.md) | C++17 API, streaming/flush semantics, resource contract |
+| Inference benchmark | [`examples/lbmcrn_benchmark/README.md`](examples/lbmcrn_benchmark/README.md) | Pure-inference ESP-IDF build and on-device checks |
 
 ## Related Repositories
 
