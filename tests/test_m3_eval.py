@@ -6,6 +6,7 @@ import csv
 import importlib.util
 import json
 import math
+import random
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,11 @@ from evaluation.metrics import (  # noqa: E402
     scoring_region,
     validate_eval_report,
 )
-from evaluation.runner import compare_checkpoints, run_evaluation  # noqa: E402
+from evaluation.runner import (  # noqa: E402
+    compare_checkpoints,
+    load_checkpoint_model,
+    run_evaluation,
+)
 
 FROZEN_CKPT = REPO_ROOT / "checkpoints" / "lbmcrn-v1.0.pt"
 
@@ -106,6 +111,44 @@ def _write_paired_case(
 
 
 class TestM3EvalEngine(unittest.TestCase):
+    def test_eval_loads_full_training_checkpoint_with_rng_state(self) -> None:
+        """Evaluation must load M2 checkpoints that carry NumPy RNG state, not just state_dicts."""
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_path = Path(td) / "last.pt"
+            release = torch.load(FROZEN_CKPT, map_location="cpu", weights_only=True)
+            state_dict = release["model"]
+            # Mimic the trainer checkpoint schema: model + optimizer-like payload +
+            # Python/NumPy/Torch RNG state. The NumPy RNG tuple contains an ndarray,
+            # which weights_only=True rejects but evaluation must still handle.
+            payload = {
+                "schema_version": "m2-checkpoint-v1",
+                "model": state_dict,
+                "optimizer": {"state": {}, "param_groups": []},
+                "scheduler": {"last_epoch": 2},
+                "py_rng": random.getstate(),
+                "np_rng": np.random.get_state(),
+                "torch_rng": torch.get_rng_state(),
+                "cuda_rng": None,
+                "step": 2,
+                "sampler_cursor": 4,
+                "readin_hours": 1e-4,
+                "eff_sup_hours": 1e-5,
+                "best_metric": 0.1,
+                "step_logs": [],
+            }
+            torch.save(payload, ckpt_path)
+
+            model, ckpt_sha = load_checkpoint_model(ckpt_path, device="cpu")
+            self.assertEqual(ckpt_sha, sha256_file(ckpt_path))
+            loaded = model.backbone.state_dict()
+            self.assertEqual(set(loaded), set(state_dict))
+            for key, tensor in state_dict.items():
+                self.assertTrue(
+                    torch.equal(loaded[key], tensor),
+                    f"evaluation checkpoint load changed parameter {key!r}",
+                )
+            self.assertFalse(model.training)
+
     def test_checkpoint_switch_anti_stale_cache_counterexample(self) -> None:
         """Core anti-stale-cache proof: switching checkpoints on identical input MUST miss cache."""
         valid_input_sha = "a" * 64

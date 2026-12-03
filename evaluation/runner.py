@@ -6,6 +6,7 @@ import csv
 import html
 import json
 import math
+import pickle
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -100,13 +101,29 @@ def _read_mono_16k(path: Path) -> np.ndarray:
     return mono
 
 
+def _load_checkpoint_payload(checkpoint_path: Path) -> Any:
+    """Load a trusted local checkpoint, tolerating full training-state payloads.
+
+    Release weights are plain state-dict wrappers and load under the restricted
+    ``weights_only=True`` unpickler. Exact-resume training checkpoints also store
+    optimizer/scheduler/RNG state, whose NumPy RNG tuple contains an ndarray that
+    the weights-only unpickler rejects. The evaluator only reads a local file the
+    caller explicitly supplied, so fall back to a full trusted pickle load in that
+    case (never load an untrusted checkpoint through this path).
+    """
+    try:
+        return torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    except pickle.UnpicklingError:
+        return torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+
+
 def load_checkpoint_model(checkpoint_path: Path, device: str = "cpu") -> tuple[LBMCRN, str]:
     """Load an LBMCRN checkpoint (.pt) in eval mode and return (model, checkpoint_sha256)."""
     ckpt = Path(checkpoint_path)
     if not ckpt.exists() or not ckpt.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {ckpt}")
     checkpoint_sha256 = sha256_file(ckpt)
-    payload = torch.load(ckpt, map_location="cpu", weights_only=True)
+    payload = _load_checkpoint_payload(ckpt)
 
     if isinstance(payload, dict):
         if "model" in payload and isinstance(payload["model"], dict):
