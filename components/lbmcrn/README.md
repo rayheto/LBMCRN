@@ -121,17 +121,19 @@ lbmcrn::destroy(inst);
 ## Resource contract
 
 `query_resources()` is backend-tagged. `state_bytes` below is a compile-time
-`sizeof` measurement from the verified ESP-IDF 5.5.5 / esp32s3 build. The
-PSRAM/SRAM increments are inherited probe-scope constants for the frozen
-package, not new on-device benchmark measurements; the benchmark prints them
-and its own heap deltas when it is run on hardware.
+`sizeof` measurement from the verified ESP-IDF 5.5.5 / esp32s3 build.
+`psram_workspace_bytes` is the inherited probe-scope constant for the frozen
+package. `internal_sram_bytes` was confirmed at runtime on the esp32s3 target
+(11,352 B: 560 B model cold-start increment plus two 5,396 B kissfft
+configurations). The benchmark's on-device init/heap deltas are reported in
+its README and in the measurement note below.
 
 | Field | Target backend | Host reference |
 | --- | ---: | ---: |
 | `backend` | `esp-idf-espdl-int16` | `host-contract-reference` |
 | `state_bytes` | 65,864 B (`sizeof(Instance)` 65,720 + `sizeof(dl::Model)` 144); dominant term is the 64×192 ERB weight table | 5,168 B |
 | `psram_workspace_bytes` | 279,656 B — measured cold-start PSRAM increment of the frozen package on XIAO ESP32-S3 (probe scope, not full-application usage) | 0 |
-| `internal_sram_bytes` | 11,376 B (560 B model cold-start increment + two 5,408 B kissfft configurations) plus small per-instance state snapshots sized from the model | 0 |
+| `internal_sram_bytes` | 11,352 B (560 B model cold-start increment + two 5,396 B kissfft configurations on the target) plus small per-instance state snapshots sized from the model | 0 |
 | `model_package_bytes` | 133,680 B | 0 |
 
 The target instance state and the `dl::Model` object are acquired through
@@ -175,19 +177,51 @@ ESP-IDF 5.5.5 clean builds of the two examples that consume this component:
 | Project | Application binary | Result |
 | --- | ---: | --- |
 | `examples/xiao_xvf3800_uac` | 1,124,016 B (`0x1126B0`) | zero errors |
-| `examples/lbmcrn_benchmark` | 1,052,512 B (`0x100F60`) | zero errors |
+| `examples/lbmcrn_benchmark` | 1,056,256 B (`0x101E00`) | zero errors |
 
 Both builds apply the complete r5 `CAP2_*` recipe (`all_psram`, shared LUT,
 batched GRU, fast quantisation/transpose, LUT fast path, etc.) to the component
-and the vendored ESP-DL. On-device benchmark execution and the XIAO 300 s /
-10-round regression must be run on hardware; they are not claimed here.
+and the vendored ESP-DL.
+
+### On-device results (2026-12-03)
+
+XIAO ESP32-S3, MAC `b8:1f:3f:d7:ae:bc`, ESP-IDF 5.5.5; only the application
+partition `0x10000` was written. The `models` partition was verified read-only
+with `verify_flash` (133,680 B digest matched).
+
+- **Benchmark:** 512 hops on device with `input_fnv1a32 = 0x59d969d2`,
+  `heap_drift_internal = 0`, `heap_drift_psram = 0`, `over_hop = 0`, reset
+  replay mismatch 0, dual-instance isolation 1. Steady per-hop compute was
+  9,243 µs mean / 9,264 µs max over 511 hops. Init deltas were 20,876 B
+  internal and 291,252 B PSRAM; application free heap was 300,607 B internal
+  and 7,052,708 B PSRAM. 64 frames / 16,512 mask integers were captured with
+  zero capture errors (all exponents `-14`), and the clean and dump builds
+  produced identical mask and PCM digests (`0xe0a25a76` / `0x6dc2ca57`).
+- **PCM reference comparison:** against the quantized float32
+  `StreamingLBMCRN` reference, `max_abs_diff = 1,689 LSB`,
+  `rms_diff = 15.305 LSB`, correlation 0.999395, SNR 27.344 dB; the largest
+  differences are confined to the final flush-tail samples. No same-input
+  INT16 mask reference was available, so integer mask value parity
+  (`max_lsb = 0`) is not claimed.
+- **XIAO componentized example:** two consecutive USB-triggered
+  flash/verify/audio-recovery cycles passed (stage 3, `bypass = 0`,
+  `over_hop = 0`); bypass on/off returned the expected state; a 300 s /
+  4,800,000-sample recording completed with zero xruns, zero clipped samples,
+  and zero steady-state increments in `rx_errors`, `dma_overruns`,
+  `input_drops`, `over_hop`, `usb_underflows` and `usb_overflows` over the
+  290 s window. Steady per-hop compute was 9,378 µs mean / 9,635 µs max; free
+  heap was 267,091 B internal and 7,029,720 B PSRAM at both t≈5 s and t≈295 s.
+
+All compute figures above are per-hop inference times over a 16 ms hop period,
+not CPU utilization and not acoustic end-to-end latency. Free-heap values are
+snapshots, not model memory increments.
 
 The benchmark prints a 64-frame INT16 mask digest/exponents and a phase-1 PCM
 digest, and can emit optional full mask/PCM dumps. The host tool
-`examples/lbmcrn_benchmark/host/reference.py --verify-device` compares those
-dumps against a mask reference and a `StreamingLBMCRN` PCM reference
-(`mask_max_lsb`, PCM `max_abs_diff`). The verification tooling is ready; the
-on-device parity/PCM run awaits a hardware window.
+`examples/lbmcrn_benchmark/host/reference.py --verify-device` parsed the
+on-device dumps and matched the input FNV, mask structure/digests and PCM
+digest. Value-level mask parity still needs a same-input reference from the
+frozen INT16 export pipeline.
 
 ## Licensing
 

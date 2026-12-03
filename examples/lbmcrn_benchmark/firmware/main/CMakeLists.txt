@@ -1,1 +1,1 @@
-idf_component_register(SRCS "main.cpp" INCLUDE_DIRS "." REQUIRES lbmcrn esp_timer esp_psram esp_hw_support)
+idf_component_register(SRCS "main.cpp" INCLUDE_DIRS "." REQUIRES lbmcrn esp_timer esp_psram esp_hw_support esp_driver_usb_serial_jtag)

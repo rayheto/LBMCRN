@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -114,6 +115,14 @@ void print_hex_sample(int16_t value, bool first) {
 }  // namespace
 
 extern "C" void app_main() {
+  // Wait up to 5 s for the USB Serial/JTAG host to attach, then let the CDC
+  // endpoint settle. This prevents losing the first benchmark lines when the
+  // host opens /dev/ttyACM* after the reset.
+  for (int attempt = 0; attempt < 50 && !usb_serial_jtag_is_connected(); ++attempt) {
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  vTaskDelay(pdMS_TO_TICKS(500));
+
   printf("\n=== LBMCRN components/lbmcrn pure-inference benchmark ===\n");
 #ifdef CAP2_BUILD_DESC
   printf("build_desc=%s\n", CAP2_BUILD_DESC);
@@ -234,6 +243,11 @@ extern "C" void app_main() {
       if (elapsed > 16000u) {
         ++over_hop;
       }
+    }
+    // Let IDLE0 run during the long offline loop; this is outside the timed
+    // per-hop region and does not affect the measured inference time.
+    if ((k & 31) == 31) {
+      vTaskDelay(1);
     }
   }
 
@@ -370,6 +384,9 @@ extern "C" void app_main() {
           ++replay_mismatch_hops;
         }
       }
+      if ((k & 31) == 31) {
+        vTaskDelay(1);
+      }
     }
     const lbmcrn::Status replay_flush = lbmcrn::flush(a, hop_out, &flushed);
     if (replay_flush == lbmcrn::Status::kOk && flushed == static_cast<size_t>(kHop)) {
@@ -410,6 +427,9 @@ extern "C" void app_main() {
         dual_a_mismatch_samples += compare_hop(hop_a, expected);
         dual_b_mismatch_samples += compare_hop(hop_b, expected);
       }
+      if ((k & 15) == 15) {
+        vTaskDelay(1);
+      }
     }
   }
   printf("phase3_create_b_status=%d\n", static_cast<int>(create_b_status));
@@ -430,10 +450,15 @@ extern "C" void app_main() {
   printf("final_free_internal_bytes=%u\n",
          static_cast<unsigned>(final_snapshot.internal_free));
   printf("final_free_psram_bytes=%u\n", static_cast<unsigned>(final_snapshot.psram_free));
-  printf("final_heap_delta_internal=%u\n",
-         static_cast<unsigned>(after_create.internal_free - final_snapshot.internal_free));
-  printf("final_heap_delta_psram=%u\n",
-         static_cast<unsigned>(after_create.psram_free - final_snapshot.psram_free));
-  printf("=== benchmark complete ===\n");
+  printf("final_heap_recovered_internal=%d\n",
+         static_cast<int>(final_snapshot.internal_free - after_create.internal_free));
+  printf("final_heap_recovered_psram=%d\n",
+         static_cast<int>(final_snapshot.psram_free - after_create.psram_free));
+  printf("BENCH DONE\n");
   fflush(stdout);
+  // Keep the console and the USB Serial/JTAG peripheral alive so the host can
+  // inspect the log or re-enter the ROM downloader without a reboot loop.
+  while (true) {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
 }

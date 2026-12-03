@@ -33,7 +33,7 @@ bash examples/lbmcrn_benchmark/build.sh build
 ```
 
 A clean ESP-IDF 5.5.5 build completes with zero errors and produces
-`build/lbmcrn_benchmark.bin` (1,052,512 B / `0x100F60` in the verified build).
+`build/lbmcrn_benchmark.bin` (1,056,256 B / `0x101E00` in the verified build).
 The default build directory is `examples/lbmcrn_benchmark/build`; set
 `LBMCRN_BUILD_DIR` to use another directory.
 
@@ -98,6 +98,71 @@ The benchmark also prints `query_resources()` (backend, state, PSRAM workspace,
 internal SRAM, package size and measurement-scope notes), the model identity,
 the component version and the task stack high-water mark.
 
+## Measured on hardware (2026-12-03)
+
+Board: XIAO ESP32-S3, MAC `b8:1f:3f:d7:ae:bc`, ESP-IDF 5.5.5. The frozen
+133,680 B package at `0x610000` was verified read-only with `verify_flash`
+(digest matched) before the benchmark runs. All subsequent application writes
+were confined to `0x10000`. Both runs completed without a task-watchdog event.
+
+Clean run (default build, no dumps):
+
+| Metric | Measured |
+| --- | ---: |
+| `phase1_input_fnv1a32` | `0x59d969d2` |
+| `phase1_startup_shape_errors` | 0 |
+| `phase1_total_output_samples` / length conserved | 131,072 / 1 |
+| `flush` samples / second flush / post-flush status | 256 / 0 / -5 (`kInvalidState`) |
+| `phase1_heap_drift_internal` / `psram` | 0 / 0 |
+| `phase1_startup_us` | 8,693 |
+| `phase1_compute_mean_us` / `max_us` (steady 511 hops) | 9,243 / 9,264 |
+| `phase1_over_hop` | 0 |
+| `phase2_replay_mismatch_samples` / `hops` | 0 / 0 |
+| `phase3_instances_isolated` | 1 |
+| `phase1_mask_frames` / `values` / `capture_errors` | 64 / 16,512 / 0 |
+| mask exponents | all `-14` |
+| `phase1_mask_sequence_fnv1a32` | `0xe0a25a76` (clean and dump runs identical) |
+| `phase1_pcm_samples` / `fnv1a32` / `peak` | 131,072 / `0x6dc2ca57` / 6,699 |
+| task stack high-water (phase 1 / final) | 4,096 B / 4,096 B |
+
+Measured resources (benchmark application, not full XIAO usage):
+
+| Quantity | Measured |
+| --- | ---: |
+| `model_init_us` | 141,321 |
+| `query_state_bytes` | 65,864 |
+| `query_internal_sram_bytes` (runtime) | 11,352 |
+| model/init internal delta | 20,876 B |
+| model/init PSRAM delta | 291,252 B |
+| application free internal / PSRAM | 300,607 B / 7,052,708 B |
+| final recovered internal / PSRAM | 20,396 B / 286,648 B |
+
+The init deltas include the component state, kissfft configurations, state
+snapshots and the ESP-DL GRU caches, not only the model package. The
+`query_psram_workspace_bytes = 279,656` value in the static contract is the
+inherited probe-scope constant, not a new measurement.
+
+All compute figures are per-hop inference times over a 16 ms hop period, not
+CPU utilization and not acoustic end-to-end latency. Free-heap and stack values
+are snapshots, not model memory increments.
+
+Dump run (`LBMCRN_BENCH_DUMP_MASK=1 LBMCRN_BENCH_DUMP_PCM=1`):
+
+- The input FNV, mask sequence/per-frame digests, exponents, PCM FNV and peak
+  were identical to the clean run, so the two builds are deterministic.
+- The `MASK_DUMP` contained 64 × 258 int16 values and the `PCM_DUMP` contained
+  131,072 int16 values; both parsed and matched their reported digests.
+- Compared with the `StreamingLBMCRN` float32 reference quantized to PCM16:
+  `max_abs_diff = 1,689` LSB, `rms_diff = 15.305` LSB, correlation `0.999395`,
+  best scale `1.023966`, SNR `27.344 dB`. The largest differences are confined
+  to the final flush-tail samples (last 10 samples of hop 511); the per-hop max
+  difference is 13 LSB (p50) and 55 LSB (p95).
+- No same-input INT16 mask reference was available from the frozen export
+  pipeline, so integer mask value parity (`max_lsb`) is **not claimed**. The
+  sequence/per-frame digests and exponents are recorded for a later reference
+  comparison. No strict PCM tolerance is defined; the PCM result is reported,
+  not declared a pass against an unspecified threshold.
+
 ## Numeric verification (mask parity and PCM)
 
 The benchmark prints a compact evidence set by default:
@@ -126,18 +191,21 @@ Then verify a captured UART log:
 ```sh
 python3 examples/lbmcrn_benchmark/host/reference.py --verify-device bench.log \
   --mask-reference mask_ref.npy \
-  --pcm-reference /tmp/bench_input_reference.wav \
-  --pcm-tolerance 64
+  --pcm-reference /tmp/bench_input_reference.wav
 ```
+
+Add `--pcm-tolerance <LSB>` only when a project-specific PCM tolerance is
+defined; without it the PCM difference is reported.
 
 `reference.py --verify-device` always checks the input FNV-1a, output-length
 conservation and mask structure. With `--mask-reference` it reports
 `mask_max_lsb` and the mismatch count against a `(64, 258)` int16 reference
-(`.npy` or raw little-endian int16) covering the same 64 model frames. With `--pcm-reference` it reports PCM
-length, `max_abs_diff` and RMS difference; add `--pcm-tolerance` for a
-PASS/FAIL verdict. The mask reference itself must come from the frozen INT16
-export pipeline; the tooling is ready, but the on-device run and reference
-capture await a hardware window.
+(`.npy` or raw little-endian int16) covering the same 64 model frames. With
+`--pcm-reference` it reports PCM length, `max_abs_diff` and RMS difference;
+add `--pcm-tolerance` for a PASS/FAIL verdict. The mask reference itself must
+come from the frozen INT16 export pipeline. The on-device dump run is complete
+(see above); the same-input mask reference capture is the remaining comparison
+input.
 
 ## Host test vector and reference
 
@@ -163,12 +231,15 @@ a captured device log/dump with `--verify-device`.
 
 ## Verification status
 
-- ESP-IDF 5.5.5 clean build: zero errors, application 1,052,512 B.
+- ESP-IDF 5.5.5 clean build: zero errors, application 1,056,256 B
+  (`0x101E00`); the mask+PCM dump build is 1,056,432 B (`0x101EB0`).
 - Host component contract suite: 3/3 passing (O2 zero-allocation and
   ASan/UBSan).
-- On-device execution of this benchmark has **not** been run in the current
-  environment. No on-device timing, heap-drift or replay result is claimed
-  here.
+- On-device clean and dump runs completed on 2026-12-03 with the results above:
+  deterministic output, zero heap drift, zero over-deadline hops, reset replay
+  and dual-instance isolation passing, and mask/PCM digests matching between
+  the two builds. Integer mask value parity remains pending a same-input
+  reference from the frozen export pipeline.
 
 ## Licenses
 

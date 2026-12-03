@@ -303,6 +303,12 @@ def verify_device(args: argparse.Namespace) -> int:
             "mask dump absent (build with LBMCRN_BENCH_DUMP_MASK=1 for value parity)"
         )
 
+    if args.mask_reference is None:
+        notes.append(
+            "mask reference not supplied; value-level mask parity is not claimed "
+            "(provide --mask-reference from the frozen INT16 export pipeline)"
+        )
+
     if args.mask_reference is not None:
         reference_mask = load_mask_reference(args.mask_reference)
         reference_fnv = fnv1a32_i16(reference_mask)

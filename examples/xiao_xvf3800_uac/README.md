@@ -18,9 +18,9 @@ The firmware now consumes the standalone
 engine. Output alignment follows `stream/streamer.py`: the first 256-sample hop
 is a causal warm-up with no valid output, the following hops emit 256 samples
 each, and PCM16 conversion uses `clip(rint(float64(y) * 32768), -32768, 32767)`.
-The componentized build compiles cleanly, but the hardware acceptance numbers
-later in this document belong to the earlier inline-engine r5 binary; see
-[Verification and acceptance](#verification-and-acceptance).
+The componentized build has its own on-device acceptance in
+[Verification and acceptance](#verification-and-acceptance); the historical
+inline-engine r5 numbers are kept in a separate subsection.
 
 ## Hardware and wiring
 
@@ -273,10 +273,27 @@ uv run --no-project --with-requirements examples/xiao_xvf3800_uac/host/requireme
 - Clean ESP-IDF 5.5.5 build of this example with the top-level `components/`
   layout: zero errors, application 1,124,016 B (`0x1126B0`), same partition
   table.
-- The 300 s recording and 10-round USB download/flash regression have **not**
-  been re-run against this binary. The component also changes output alignment
-  (one-hop startup) and PCM16 rounding, so the earlier results below must not
-  be attributed to the componentized build.
+- Two consecutive USB-triggered download/flash/verify/audio-recovery cycles
+  passed against this binary. After each cycle the board returned at stage 3
+  with `processed_frames > 0`, `bypass = 0`, zero `over_hop`, and mean/max
+  compute of 9.156/9.157 ms and 9.176/9.177 ms respectively.
+- `bypass-on` reported `bypass = 1`; `bypass-off` returned `bypass = 0`
+  (stage 3 throughout).
+- A 300 s / 4,800,000-sample `arecord` capture completed with exit code 0,
+  zero xrun markers, zero clipped samples (peak 5,195, RMS 196.68). Over the
+  t≈5 s to t≈295 s steady window, the increments in `rx_errors`,
+  `dma_overruns`, `input_drops`, `over_hop`, `usb_underflows` and
+  `usb_overflows` were all zero; 18,585 frames were processed. Steady compute
+  was 9.378 ms mean and 9.635 ms maximum per 16 ms hop; free heap was
+  267,091 B internal and 7,029,720 B PSRAM at both snapshots. The final
+  snapshot was stage 3, `bypass = 0`.
+- The 9.378/9.635 ms figures are per-hop processing times over the 16 ms hop
+  period, not CPU utilization; the hop period is not an acoustic end-to-end
+  latency. Free-heap values are snapshots, not model memory increments.
+- This is a **2-cycle** USB regression plus one 300 s capture, not the
+  historical 10-cycle r5 acceptance. The component also changes output
+  alignment (one-hop startup) and PCM16 rounding, so the historical numbers
+  below do not apply to this binary.
 
 ### Historical r5 acceptance (previous inline-engine binary)
 
