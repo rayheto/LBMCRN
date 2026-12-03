@@ -1,0 +1,174 @@
+# `components/lbmcrn` — LBMCRN v1.0 inference component
+
+Standalone C++17 inference component for the frozen LBMCRN v1.0 INT16 model
+(29,220 parameters, 16 kHz mono, 256-sample / 16 ms hop, `all_psram`,
+`arithmetic_prelu`, 133,680 B ESP-DL package).
+
+The public header contains no ESP-IDF, ESP-DL, kissfft, TinyUSB, FreeRTOS or
+board-IO includes. ESP-DL and kissfft are private implementation dependencies,
+so a consumer only needs `lbmcrn_component.h` and the component link target.
+
+```text
+components/
+  lbmcrn/
+    CMakeLists.txt          if(IDF_TARGET) target backend / host contract backend
+    include/lbmcrn_component.h
+    src/espdl_backend.cpp   ESP-IDF + ESP-DL INT16 backend
+    src/host_reference.cpp  host contract/reference backend (no model)
+    src/lbmcrn_pcm16.h      clip(rint(float64(y) * 32768)) conversion
+    src/window_ref.h        frozen sqrt-Hann analysis window
+```
+
+## API
+
+```cpp
+#include "lbmcrn_component.h"
+
+lbmcrn::Config config;  // defaults: "models" partition, arena 0, param_copy true
+config.runtime_mode = lbmcrn::RuntimeMode::kSingleCore;
+
+lbmcrn::Instance* inst = nullptr;
+lbmcrn::Status status = lbmcrn::create_and_init(&inst, config);
+
+int16_t in[256];
+int16_t out[256];
+size_t out_samples = 0;
+
+status = lbmcrn::process_256(inst, in, out, &out_samples);  // out_samples == 0
+status = lbmcrn::process_256(inst, in, out, &out_samples);  // out_samples == 256
+
+status = lbmcrn::flush(inst, out, &out_samples);            // final 256-sample tail
+lbmcrn::destroy(inst);
+```
+
+| Function | Contract |
+| --- | --- |
+| `component_version()` | Component semantic version, independent of the model identity. |
+| `model_identity()` | Target: `lbmcrn-v1.0-int16-all_psram-arith_prelu`. Host: `lbmcrn-host-contract-reference`. |
+| `query_resources()` | Backend-tagged resource contract; see the table below. |
+| `create_and_init()` | Validates `Config`, allocates through `Config::allocator`, loads the model and resolves graph ports. On failure `*out_inst` is unchanged and every partial allocation is released. |
+| `reset()` | Clears analysis history, OLA accumulators, startup/flush state and all four model recurrent states. |
+| `process_256()` | First call after create/reset is the startup hop (`*out_samples == 0`, optional output buffer zeroed). Later calls emit 256 samples. Returns `kInvalidState` after `flush()` until `reset()`. |
+| `flush()` | Drains the final 256-sample OLA tail with `ola_y[i] / max(ola_w[i], 1e-8f)`. Idempotent; returns `*out_samples == 0` before any input or on a second call. |
+| `destroy()` | Releases model, kissfft configurations, state snapshots and the instance. `nullptr`-safe. |
+| `frames_processed()` / `is_flushed()` / `startup_complete()` | Read-only, `nullptr`-safe queries. |
+
+### `Config` and `Allocator`
+
+- `model_source = kFlashPartition` (default) reads the package from the data
+  partition named by `partition_label` (`"models"` by default).
+- `model_source = kMemoryBuffer` reads a caller-owned read-only buffer
+  (`model_buffer` + `model_buffer_bytes`); the buffer must stay valid for the
+  instance lifetime and should be 16-byte aligned.
+- `arena_bytes` (default 0) and `param_copy` (default true) are passed to
+  ESP-DL unchanged.
+- `runtime_mode` selects `kSingleCore` (default, the accepted recipe) or
+  `kMultiCore`.
+- `Allocator::alloc(bytes, prefer_psram, ctx)` must return 16-byte aligned
+  memory. `prefer_psram` is a placement hint; the default target allocator uses
+  `heap_caps_aligned_alloc(16, ...)` with PSRAM or internal-SRAM caps and falls
+  back to the default heap. Leaving both function pointers null selects the
+  platform default allocator; supplying only one is `kInvalidArg`.
+
+## Audio semantics
+
+- 16 kHz, mono, PCM16 in and PCM16 out, unity gain (no AGC, makeup gain or
+  limiter). The example performs I2S channel selection and `>>16` extraction;
+  none of that is in the component.
+- 512-sample analysis window / 256-sample hop. The 16 ms hop is the frame
+  period, not an acoustic end-to-end latency.
+- **Startup alignment matches `stream/streamer.py`:** the first input hop runs
+  the causal burn-in frame and the first real frame, then reports
+  `*out_samples == 0`. From the second input hop onward every call emits 256
+  samples. The startup hop may pass `out_pcm16 == nullptr`; if a buffer is
+  supplied, 256 zero samples are written.
+- **`flush()`** drains one final 256-sample hop from the OLA accumulator with
+  squared-window normalisation (`ola_y / max(ola_w, 1e-8f)`), where `ola_w`
+  accumulates `window[i] * window[i]`. After an integral number of input hops,
+  the total output sample count equals the total input sample count. A second
+  flush (or a flush before any input) returns 0 and `kOk`.
+- **PCM16 conversion** is `clip(rint(float64(y) * 32768.0), -32768, 32767)`:
+  IEEE-754 round-to-nearest, ties-to-even, with saturation.
+- The kernel recipe is unchanged from the accepted r5 build: frozen sqrt-Hann
+  window, `log1p(|X|)` / `Re/max(|X|,1e-6)` / `Im/max(|X|,1e-6)` features,
+  ERB 65 + 64 weights, `write_quant`, ESP-DL INT16 inference, four-port state
+  carry, and inverse ERB expansion. The component replaces only the fixed-scale
+  OLA/output stage with the Python-aligned squared-window OLA, one-hop
+  alignment, `flush()` and `float64 rint` PCM16 output.
+
+## Threading and state
+
+- All mutable state lives in `Instance`. Separate instances are fully isolated
+  and share no mutable global state.
+- One instance must be driven by one thread at a time. Serialise calls to the
+  same instance in the caller.
+- `process_256()`, `flush()` and `reset()` perform no dynamic allocation.
+  Model loading and port/state-snapshot setup happen only in
+  `create_and_init()`.
+
+## Resource contract
+
+`query_resources()` is backend-tagged. The numbers below are from the verified
+ESP-IDF 5.5.5 / esp32s3 build and are also printed at runtime by the benchmark.
+
+| Field | Target backend | Host reference |
+| --- | ---: | ---: |
+| `backend` | `esp-idf-espdl-int16` | `host-contract-reference` |
+| `state_bytes` | 65,864 B (`sizeof(Instance)` 65,720 + `sizeof(dl::Model)` 144); dominant term is the 64×192 ERB weight table | 5,168 B |
+| `psram_workspace_bytes` | 279,656 B — measured cold-start PSRAM increment of the frozen package on XIAO ESP32-S3 (probe scope, not full-application usage) | 0 |
+| `internal_sram_bytes` | 11,376 B (560 B model cold-start increment + two 5,408 B kissfft configurations) plus small per-instance state snapshots sized from the model | 0 |
+| `model_package_bytes` | 133,680 B | 0 |
+
+The target instance state and the `dl::Model` object are acquired through
+`Config::allocator`. ESP-DL allocates its own tensor workspace internally;
+`psram_workspace_bytes` describes that measured increment, not an allocator
+reservation. The static query does not include the model-dependent state
+snapshot buffers; they are small internal-RAM allocations made at create time.
+
+## Model provisioning
+
+The default partition layout used by both examples:
+
+| Partition | Type | Offset | Size |
+| --- | --- | ---: | ---: |
+| `factory` app | app | `0x10000` | `0x600000` |
+| `models` | data | `0x610000` | `0x1f0000` |
+
+Write the repository artifact `checkpoints/lbmcrn-v1.0-int16.espdl`
+(133,680 B, SHA-256
+`9b425160c2125002b79528fc846c9b934488a4292d4953ac4409b8c6eee1cfc9`)
+at `0x610000`. The component loads it by label; no filesystem is involved.
+The component does not re-verify the package SHA-256 at runtime.
+
+## Build and verification
+
+Host contract tests (no ESP-IDF, no model):
+
+```sh
+python3 -m unittest tests/test_cpp_component.py -v
+```
+
+The tests run `-std=c++17 -O2 -Wall -Wextra -Werror` with
+`--wrap=malloc/calloc/realloc/aligned_alloc` and global `operator new`
+overrides, plus an ASan/UBSan build. They cover zero real-time allocation,
+500-frame interleaved instances, one-hop startup, flush length conservation and
+idempotency, post-flush state rejection, reset replay determinism, allocator
+alignment/OOM rollback, PCM16 ties-to-even/saturation and honest identity.
+
+ESP-IDF 5.5.5 clean builds of the two examples that consume this component:
+
+| Project | Application binary | Result |
+| --- | ---: | --- |
+| `examples/xiao_xvf3800_uac` | 1,123,424 B (`0x112460`) | zero errors |
+| `examples/lbmcrn_benchmark` | 1,050,320 B (`0x1006D0`) | zero errors |
+
+Both builds apply the complete r5 `CAP2_*` recipe (`all_psram`, shared LUT,
+batched GRU, fast quantisation/transpose, LUT fast path, etc.) to the component
+and the vendored ESP-DL. On-device benchmark execution and the XIAO 300 s /
+10-round regression must be run on hardware; they are not claimed here.
+
+## Licensing
+
+The component code is MIT. ESP-DL, kissfft and the pinned registry components
+keep their upstream licenses; see the parent repositories and
+`examples/xiao_xvf3800_uac/THIRD_PARTY_NOTICES.md`.

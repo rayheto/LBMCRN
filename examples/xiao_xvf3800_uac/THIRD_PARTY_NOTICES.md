@@ -2,7 +2,7 @@
 
 This example is distributed with the repository's MIT license. It uses the
 following third-party components. Versions are pinned in
-`firmware/main/idf_component.yml` or vendored under `firmware/components/`.
+`firmware/main/idf_component.yml`, or vendored under `components/` at the repository root (board-specific `usb_device_uac` stays under `firmware/components/`).
 
 | Component | Version | License | Source |
 | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ following third-party components. Versions are pinned in
 ## Notes
 
 - **ESP-DL 3.3.14** is vendored under
-  `firmware/components/esp-dl/` and keeps its upstream MIT `LICENSE`. The
+  `components/esp-dl/` and keeps its upstream MIT `LICENSE`. The
   upstream package hash is
   `3608ac32875cb7fa93805fba2372619bde3d8a02cee47c622cf5e91a1308fe92`
   and the `esp-dl` commit recorded by the upstream manifest is
@@ -46,7 +46,7 @@ following third-party components. Versions are pinned in
   the string-descriptor serial number; remove the input-terminal read-back
   control bit from the UAC2 descriptor; propagate `usb_new_phy()` failure; and
   add manifest metadata. The UAC data path is otherwise upstream 1.3.2.
-- **KISS FFT 131.1.0** is vendored under `firmware/components/kissfft/` at
+- **KISS FFT 131.1.0** is vendored under `components/kissfft/` at
   upstream commit `8f47a67f595a6641c566087bf5277034be64f24d`. The C sources and
   headers are unchanged; only `CMakeLists.txt` and `UPSTREAM.md` are added. The
   BSD-3-Clause text is in `COPYING` and `LICENSES/BSD-3-Clause`.

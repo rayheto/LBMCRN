@@ -21,7 +21,7 @@
 #include "soc/soc.h"
 #include "tusb.h"
 #include "usb_device_uac.h"
-#include "lbmcrn_engine.hpp"
+#include "lbmcrn_component.h"
 #include "usb_download.hpp"
 
 namespace {
@@ -54,7 +54,7 @@ RTC_NOINIT_ATTR uint32_t model_boot_guard;
 constexpr uint32_t MODEL_BOOT_MAGIC = 0x4c424d35;
 constexpr uint16_t DOWNLOAD_MAGIC = 0xb007, DOWNLOAD_PROTOCOL = 1;
 char device_id[18]{};
-Cap2 *engine = nullptr;
+lbmcrn::Instance *engine = nullptr;
 AudioFrame *frames = nullptr;
 QueueHandle_t free_frames = nullptr, input_frames = nullptr;
 i2s_chan_handle_t rx_channel = nullptr;
@@ -239,13 +239,24 @@ void process_audio(void *) {
         if (xQueueReceive(input_frames, &frame, pdMS_TO_TICKS(50)) != pdTRUE) continue;
         const int16_t *input = frames[frame].pcm;
         int64_t start = esp_timer_get_time();
-        engine->process_hop(input, output);
+        size_t out_samples = 0;
+        const lbmcrn::Status status = lbmcrn::process_256(engine, input, output, &out_samples);
         unsigned elapsed = unsigned(esp_timer_get_time() - start);
         portENTER_CRITICAL(&compute_lock);
         compute_total_us += elapsed;
         portEXIT_CRITICAL(&compute_lock);
         update_max(stats.compute_max_us, elapsed);
-        if (elapsed > 16000) ++stats.over_hop;
+        if (status != lbmcrn::Status::kOk) {
+            stats.stage = 95;
+            std::memset(output, 0, sizeof(output));
+            out_samples = 0;
+        }
+        // The component's first hop is the one-hop causal warm-up and emits
+        // no audio. Keep the USB stream paced with one silent hop; the hop is
+        // excluded from the steady-state over-deadline counter below.
+        const bool startup_hop = (out_samples == 0);
+        if (startup_hop) std::memset(output, 0, sizeof(output));
+        if (elapsed > 16000 && !startup_hop) ++stats.over_hop;
         uint64_t input_energy = 0, output_energy = 0;
         unsigned input_peak = 0, output_peak = 0;
         for (int i = 0; i < AUDIO_HOP; ++i) {
@@ -369,17 +380,21 @@ extern "C" bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
 void initialize_audio() {
     printf("LBM_BOOT model init\n");fflush(stdout);
     stats.stage = 1;
-    void *engine_storage = heap_caps_malloc(sizeof(Cap2),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    if (!engine_storage) { stats.stage = 90; return; }
-    engine = new (engine_storage) Cap2();
-    if (!engine->init()) { stats.stage = 90; return; }
-    if (stopping) return;
+    lbmcrn::Config config;
+    config.model_source = lbmcrn::ModelSource::kFlashPartition;
+    config.partition_label = "models";
+    config.param_copy = true;
+    config.runtime_mode = lbmcrn::RuntimeMode::kSingleCore;
+    if (lbmcrn::create_and_init(&engine, config) != lbmcrn::Status::kOk) {
+        stats.stage = 90;
+        return;
+    }
+    if (stopping) {
+        lbmcrn::destroy(engine);
+        engine = nullptr;
+        return;
+    }
     printf("LBM_BOOT model loaded\n");fflush(stdout);
-    int16_t silence[AUDIO_HOP]{}, warmup[AUDIO_HOP]{};
-    engine->process_hop(silence,warmup);
-    engine->process_hop(silence,warmup);
-    engine->reset();
-    engine->clear_states();
     frames = static_cast<AudioFrame *>(heap_caps_calloc(FRAME_COUNT,sizeof(AudioFrame),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
     usb_ring = static_cast<int16_t *>(heap_caps_calloc(USB_RING_SAMPLES,sizeof(int16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
     if (!frames || !usb_ring) { stats.stage = 90; return; }
@@ -387,7 +402,7 @@ void initialize_audio() {
     input_frames=xQueueCreate(FRAME_COUNT,sizeof(unsigned));
     if (!free_frames || !input_frames) { stats.stage = 90; return; }
     for (unsigned i=0;i<FRAME_COUNT;++i) xQueueSend(free_frames,&i,0);
-    printf("LBM_BOOT warmup complete\n");fflush(stdout);
+    printf("LBM_BOOT model ready\n");fflush(stdout);
     identify_xvf();
     printf("LBM_BOOT xvf version %d %d %d\n",stats.version[0],stats.version[1],stats.version[2]);fflush(stdout);
     stats.stage = 2;

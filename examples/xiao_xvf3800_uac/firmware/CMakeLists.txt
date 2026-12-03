@@ -6,6 +6,13 @@ cmake_minimum_required(VERSION 3.16)
 # kernel/placement patches), kissfft and the patched usb_device_uac are
 # vendored under components/.
 set(PROJECT_VER "xvf16-uac-r5")
+
+# Single source of truth for the vendored dependencies: components/esp-dl,
+# components/kissfft and components/lbmcrn live at the repository root. The
+# board-specific usb_device_uac component stays under firmware/components.
+get_filename_component(LBMCRN_REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+list(APPEND EXTRA_COMPONENT_DIRS "${LBMCRN_REPO_ROOT}/components")
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(lbmcrn_xvf16_uac)
 

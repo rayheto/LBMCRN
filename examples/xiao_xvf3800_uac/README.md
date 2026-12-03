@@ -13,6 +13,15 @@ keeps the accepted r5 build switches: `release` mode, `all_psram` GRU profile
 (shared lookup tables and GRU work arrays in PSRAM), shared GRU lookup tables,
 arithmetic PReLU, and the frozen 512/256 STFT window.
 
+The firmware now consumes the standalone
+[`components/lbmcrn`](../../components/lbmcrn) component instead of the inline
+engine. Output alignment follows `stream/streamer.py`: the first 256-sample hop
+is a causal warm-up with no valid output, the following hops emit 256 samples
+each, and PCM16 conversion uses `clip(rint(float64(y) * 32768), -32768, 32767)`.
+The componentized build compiles cleanly, but the hardware acceptance numbers
+later in this document belong to the earlier inline-engine r5 binary; see
+[Verification and acceptance](#verification-and-acceptance).
+
 ## Hardware and wiring
 
 - Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz octal PSRAM, 16 MiB flash).
@@ -37,7 +46,10 @@ signal by default; the `bypass` vendor command switches the output to raw CH0
 while inference keeps running.
 
 The network uses a 512-point STFT and 256-sample hops. A 16 ms hop is a frame
-period, not a measured acoustic end-to-end latency.
+period, not a measured acoustic end-to-end latency. The component returns no
+valid samples for the first hop (causal warm-up); the audio task writes one
+silent hop to keep the USB stream paced and excludes that hop from the
+steady-state over-deadline counter.
 
 ## Repository layout
 
@@ -49,14 +61,24 @@ examples/xiao_xvf3800_uac/
     partitions.csv          app at 0x10000, models at 0x610000
     sdkconfig               accepted ESP-IDF 5.5.5 configuration
     main/                   firmware sources and pinned component manifest
-    components/esp-dl/      ESP-DL 3.3.14 with the r5 kernels/placement switches
-    components/kissfft/     vendored KISS FFT 131.1.0 (BSD-3-Clause)
     components/usb_device_uac/  Espressif UAC 1.3.2 plus the r5 patches
   host/
     device.py               stats, bypass, bootloader and flash/verify tool
     device.sh               isolated uv runner for device.py
     requirements.txt        pyusb 1.3.1 and esptool 4.12.0
 ```
+
+The shared dependencies are at the repository root:
+
+```text
+components/esp-dl/          ESP-DL 3.3.14 with the r5 kernels/placement switches
+components/kissfft/         vendored KISS FFT 131.1.0 (BSD-3-Clause)
+components/lbmcrn/          standalone LBMCRN inference component
+```
+
+`firmware/CMakeLists.txt` adds `components/` through `EXTRA_COMPONENT_DIRS`;
+the board-specific `usb_device_uac` component remains under
+`firmware/components/`.
 
 The unit tests for the host tool live at
 [`tests/test_xiao_xvf3800_uac_device.py`](../../tests/test_xiao_xvf3800_uac_device.py).
@@ -77,20 +99,22 @@ git). Set `LBMCRN_BUILD_DIR` to use another directory:
 LBMCRN_BUILD_DIR=/tmp/lbmcrn-xiao-build bash examples/xiao_xvf3800_uac/build.sh build
 ```
 
-ESP-DL 3.3.14 is vendored under `firmware/components/esp-dl/` because the r5
-build uses kernel and RAM-placement switches on top of the upstream package.
-The other third-party components are pinned in `firmware/main/idf_component.yml`.
-On the first build the ESP-IDF component manager downloads TinyUSB 0.19.0~3,
-dl_fft 0.8.0, esp_new_jpeg 1.0.2 and cmake_utilities 1.4.1 into
-`firmware/managed_components/`; that directory is generated and not tracked.
-KISS FFT and the patched `usb_device_uac` are also vendored in `components/`.
+ESP-DL 3.3.14 is vendored under `components/esp-dl/` at the repository root
+because the r5 build uses kernel and RAM-placement switches on top of the
+upstream package. The other third-party components are pinned in
+`firmware/main/idf_component.yml`. On the first build the ESP-IDF component
+manager downloads TinyUSB 0.19.0~3, dl_fft 0.8.0, esp_new_jpeg 1.0.2 and
+cmake_utilities 1.4.1 into `firmware/managed_components/`; that directory is
+generated and not tracked. KISS FFT is vendored under `components/kissfft/`,
+and the patched `usb_device_uac` remains under `firmware/components/`.
 
-The build writes the application to
-`build/lbmcrn_xvf16_uac.bin`. The accepted r5 image was 1,130,112 bytes with
-SHA-256 `aa85bd6aafbb88641023bd3acea07aac82b69a36c3b5b04bbeb6597fce09999f`.
-A local rebuild has the same size and partition layout, but its SHA-256 differs
-because the application descriptor embeds the explicit `xvf16-uac-r5` version
-and the compile date/time.
+The build writes the application to `build/lbmcrn_xvf16_uac.bin`. The earlier
+inline-engine r5 image was 1,130,112 bytes with SHA-256
+`aa85bd6aafbb88641023bd3acea07aac82b69a36c3b5b04bbeb6597fce09999f`.
+The componentized build in this tree is 1,123,424 bytes (`0x112460`) with a
+different SHA-256. The application descriptor still reports
+`xvf16-uac-r5` for host-tool compatibility, but this binary is not the accepted
+r5 image and its hardware numbers have not been re-measured.
 
 ## Model and partition layout
 
@@ -229,7 +253,21 @@ uv run --no-project --with-requirements examples/xiao_xvf3800_uac/host/requireme
   --python 3.12 python tests/test_xiao_xvf3800_uac_device.py -v
 ```
 
-The accepted r5 run on the board used for this example completed ten
+### Componentized build (current tree)
+
+- `python3 -m unittest tests/test_cpp_component.py -v`: 3/3 passing, including
+  the `-O2` zero-real-time-allocation build and the ASan/UBSan build.
+- Clean ESP-IDF 5.5.5 build of this example with the top-level `components/`
+  layout: zero errors, application 1,123,424 B (`0x112460`), same partition
+  table.
+- The 300 s recording and 10-round USB download/flash regression have **not**
+  been re-run against this binary. The component also changes output alignment
+  (one-hop startup) and PCM16 rounding, so the earlier results below must not
+  be attributed to the componentized build.
+
+### Historical r5 acceptance (previous inline-engine binary)
+
+The earlier accepted r5 run on the board used for this example completed ten
 consecutive USB-triggered download/flash/verify/audio-state cycles. The last
 nine cycles each added a 2 s / 32,000-sample recording with zero I2S errors,
 DMA overruns, input drops, model over-deadline frames or USB underflows; each
