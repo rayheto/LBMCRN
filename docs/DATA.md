@@ -24,7 +24,7 @@ The registry (`data/registry.json`) explicitly separates two runnable tracks plu
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `librispeech_dev_clean` | speech | `public_natural_speech` | CC-BY-4.0 | Yes | No / No | ~5.4 h | Public download / local import ([OpenSLR SLR12](https://www.openslr.org/resources/12/dev-clean.tar.gz)) |
 | `librispeech_test_clean` | speech | `public_natural_speech` | CC-BY-4.0 | Yes | No / No | ~5.4 h | Public download / local import ([OpenSLR SLR12](https://www.openslr.org/resources/12/test-clean.tar.gz)) |
-| `esc50_noise` | noise | `public_natural_noise` | CC-BY-NC-3.0 (audio) / MIT (metadata) | No (NC audio) | No / No | ~2.78 h | Public download / local import ([ESC-50 v2.0.0](https://github.com/karolpiczak/ESC-50/archive/refs/tags/v2.0.0.tar.gz)) |
+| `esc50_noise` | noise | `public_natural_noise` | CC-BY-NC-3.0 (audio) / MIT (metadata) | No (NC audio) | No / No | ~2.78 h | Public download / local import ([ESC-50 commit 33c8ce9](https://github.com/karolpiczak/ESC-50/archive/33c8ce9eb2cf0b1c2f8bcf322eb349b6be34dbb6.zip)) |
 | `openslr_slr28_rirs` | rir | `public_natural_rir` | Apache-2.0 | Yes | No / No | — | Public download / local import ([OpenSLR SLR28](https://www.openslr.org/resources/28/rirs_noises.zip)) |
 | `synthetic_dsp_micro_*` | speech / noise / rir | `synthetic_dsp_smoke` | Apache-2.0 (generated locally) | Yes | No / No | Micro smoke | Available offline via `build-micro` |
 
@@ -117,7 +117,28 @@ python -m data.prepare import-local \
   --seed 43
 ```
 
-You can also set `LBMCRN_DATA_ROOT` or pass `--config config.json` to keep all CLI paths relative.
+You can also set `LBMCRN_DATA_ROOT` or pass `--config config.json` to keep all CLI paths relative (explicit CLI flags override `--config`, while omitted flags inherit `--config` values).
+
+### Online Deterministic Mixing (`import-local --mode online-mix`)
+
+For long-segment training such as `configs/public_baseline.json` (`seq_len = 105600`, 6.6 s) without materializing hundreds of thousands of WAV files on disk, use `--mode online-mix` (or `--online-mix`):
+
+```bash
+python -m data.prepare import-local \
+  --mode online-mix \
+  --speech-dir path/to/speech \
+  --noise-dir path/to/noise \
+  --output-dir path/to/prepared_online_6p6s \
+  --segment-seconds 6.6 \
+  --train-mixes 400000 \
+  --dev-mixes 64 \
+  --test-mixes 64 \
+  --seed 43
+
+python -m data.prepare verify --manifest path/to/prepared_online_6p6s/frozen_splits.json
+```
+
+Online-mix manifests store compact frozen source pools (`speech`, `noise`, optional `rir`) via relative symlinks under `sources/` plus deterministic mixing parameters (`mix_mode: "online_deterministic"`). Each sample is synthesized deterministically from `SHA-256(seed, split, sample_index)` at full `segment_seconds` (no right-side zero-padding) with `pause_onset` leading silence `> 3.0 s` (`3.2 s` default), making `num_workers=0`, `num_workers>0`, and cross-process resume bit-for-bit identical.
 
 ## 6. Data-Volume Reporting Convention
 

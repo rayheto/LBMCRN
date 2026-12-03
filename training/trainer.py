@@ -9,6 +9,7 @@ import os
 import platform
 import random
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -404,7 +405,17 @@ def train(
         expected_sr=cfg["sample_rate"],
     )
     dev_ds: PairedAudioDataset | None = None
-    if "dev" in train_ds.manifest.get("splits", {}) and train_ds.manifest["splits"]["dev"]:
+    has_dev = (
+        int(
+            (train_ds.manifest.get("online_mix_spec", {}).get("split_num_mixes") or {}).get(
+                "dev", 0
+            )
+        )
+        > 0
+        if train_ds.online_mix
+        else bool(train_ds.manifest.get("splits", {}).get("dev"))
+    )
+    if has_dev:
         dev_ds = PairedAudioDataset(
             data_path,
             split="dev",
@@ -730,6 +741,7 @@ def train(
         }
 
     # Evaluate dev split to decide whether best.pt improves (never overwrite historical best otherwise)
+    t_val_start = time.monotonic()
     if dev_ds is not None:
         val_loss = _evaluate_dev_split(
             model,
@@ -743,6 +755,7 @@ def train(
         )
     else:
         val_loss = float(step_logs[-1]["loss"]) if step_logs else float("inf")
+    last_val_elapsed_s = round(time.monotonic() - t_val_start, 4)
 
     best_updated = False
     if math.isfinite(val_loss) and val_loss < best_metric:
@@ -757,6 +770,7 @@ def train(
             "step": total_steps,
             "metric_name": "dev_masked_loss",
             "val_loss": val_loss,
+            "val_elapsed_s": last_val_elapsed_s,
             "best_metric": best_metric,
             "best_updated": best_updated,
         },
@@ -792,6 +806,7 @@ def train(
         "eff_sup_hours": round(eff_sup_hours, 10),
         "active_units": agg_activity,
         "last_val_loss": val_loss,
+        "last_val_elapsed_s": last_val_elapsed_s,
         "best_metric": best_metric,
         "best_metric_name": "dev_masked_loss",
         "best_updated": best_updated_any,
