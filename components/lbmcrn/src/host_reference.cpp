@@ -15,6 +15,7 @@
 #include "lbmcrn_pcm16.h"
 
 #include <algorithm>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -69,7 +70,8 @@ Status validate_config(const Config& config) noexcept {
       return Status::kInvalidArg;
     }
   } else if (config.model_source == ModelSource::kMemoryBuffer) {
-    if (config.model_buffer == nullptr || config.model_buffer_bytes == 0) {
+    if (config.model_buffer == nullptr ||
+        config.model_buffer_bytes < kInt16PackageBytes) {
       return Status::kInvalidArg;
     }
   } else {
@@ -77,6 +79,9 @@ Status validate_config(const Config& config) noexcept {
   }
   if (config.runtime_mode != RuntimeMode::kSingleCore &&
       config.runtime_mode != RuntimeMode::kMultiCore) {
+    return Status::kInvalidArg;
+  }
+  if (config.arena_bytes > static_cast<size_t>(INT_MAX)) {
     return Status::kInvalidArg;
   }
   return Status::kOk;
@@ -273,6 +278,20 @@ void destroy(Instance* inst) noexcept {
     allocator.free(workspace, allocator.ctx);
   }
   allocator.free(self_mem, allocator.ctx);
+}
+
+Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
+                      size_t* out_count, int32_t* out_exponent) noexcept {
+  if (inst == nullptr || !inst->initialized) {
+    return Status::kNotInitialized;
+  }
+  if (out_codes == nullptr || out_count == nullptr || out_exponent == nullptr) {
+    return Status::kInvalidArg;
+  }
+  (void)capacity;
+  *out_count = 0;
+  *out_exponent = 0;
+  return Status::kUnsupported;
 }
 
 uint32_t frames_processed(const Instance* inst) noexcept {

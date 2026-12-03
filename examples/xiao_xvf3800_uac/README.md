@@ -111,7 +111,7 @@ and the patched `usb_device_uac` remains under `firmware/components/`.
 The build writes the application to `build/lbmcrn_xvf16_uac.bin`. The earlier
 inline-engine r5 image was 1,130,112 bytes with SHA-256
 `aa85bd6aafbb88641023bd3acea07aac82b69a36c3b5b04bbeb6597fce09999f`.
-The componentized build in this tree is 1,123,424 bytes (`0x112460`) with a
+The componentized build in this tree is 1,124,016 bytes (`0x1126B0`) with a
 different SHA-256. The application descriptor still reports
 `xvf16-uac-r5` for host-tool compatibility, but this binary is not the accepted
 r5 image and its hardware numbers have not been re-measured.
@@ -229,6 +229,19 @@ failure. A cold power-up retries normal initialization. If task quiescence does
 not complete within five seconds, the firmware keeps USB control available at
 stage 96 instead of handing over an active audio pipeline.
 
+| Stage | Meaning |
+| ---: | --- |
+| 1 | Model/component initialisation started |
+| 2 | Waiting for a valid I2S WS/BCLK rate |
+| 3 | Audio running |
+| 90 | Component creation or application buffer allocation failed |
+| 91 | I2S receive buffer allocation failed |
+| 92 | Unsupported I2S slot width |
+| 93 | I2S channel start failed |
+| 94 | Previous model-startup reset guard is active |
+| 95 | `lbmcrn::process_256()` returned an error |
+| 96 | Maintenance quiescence timed out |
+
 The controller handoff follows the ESP32-S3 approach used by Arduino-ESP32
 3.3.5 (`usb_switch_to_cdc_jtag()`), adapted to ESP-IDF 5.5.5 without depending
 on Arduino. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
@@ -258,7 +271,7 @@ uv run --no-project --with-requirements examples/xiao_xvf3800_uac/host/requireme
 - `python3 -m unittest tests/test_cpp_component.py -v`: 3/3 passing, including
   the `-O2` zero-real-time-allocation build and the ASan/UBSan build.
 - Clean ESP-IDF 5.5.5 build of this example with the top-level `components/`
-  layout: zero errors, application 1,123,424 B (`0x112460`), same partition
+  layout: zero errors, application 1,124,016 B (`0x1126B0`), same partition
   table.
 - The 300 s recording and 10-round USB download/flash regression have **not**
   been re-run against this binary. The component also changes output alignment

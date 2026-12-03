@@ -2,9 +2,10 @@
 //
 // No I2S, USB audio, GPIO or board task bindings. The benchmark loads the
 // frozen INT16 model from the "models" flash partition, drives 512+ hops
-// through the public component API, and prints resource/timing/consistency
-// evidence over UART.
+// through the public component API, and prints resource/timing/consistency and
+// numeric-verification evidence over UART.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -15,11 +16,22 @@
 #include "freertos/task.h"
 #include "lbmcrn_component.h"
 
+#ifndef LBMCRN_BENCH_DUMP_MASK
+#define LBMCRN_BENCH_DUMP_MASK 0
+#endif
+#ifndef LBMCRN_BENCH_DUMP_PCM
+#define LBMCRN_BENCH_DUMP_PCM 0
+#endif
+
 namespace {
 
 constexpr int kHop = 256;
 constexpr int kHops = 512;
 constexpr size_t kHopBytes = static_cast<size_t>(kHop) * sizeof(int16_t);
+constexpr int kMaskFrames = 64;
+constexpr size_t kMaskValues = lbmcrn::kMaskInt16Values;
+constexpr size_t kMaskTotalValues = static_cast<size_t>(kMaskFrames) * kMaskValues;
+constexpr size_t kPcmDumpChunk = 32;
 
 struct HeapSnapshot {
   uint32_t internal_free;
@@ -89,6 +101,16 @@ size_t compare_hop(const int16_t* actual, const int16_t* expected) {
   return bad;
 }
 
+#if LBMCRN_BENCH_DUMP_MASK || LBMCRN_BENCH_DUMP_PCM
+void print_hex_sample(int16_t value, bool first) {
+  if (first) {
+    printf("%04x", static_cast<unsigned>(static_cast<uint16_t>(value)));
+  } else {
+    printf(" %04x", static_cast<unsigned>(static_cast<uint16_t>(value)));
+  }
+}
+#endif
+
 }  // namespace
 
 extern "C" void app_main() {
@@ -98,8 +120,6 @@ extern "C" void app_main() {
 #endif
   printf("component_version=%s\n", lbmcrn::component_version());
   printf("model_identity=%s\n", lbmcrn::model_identity());
-  printf("task_stack_high_water_bytes=%u\n",
-         static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t)));
 
   const HeapSnapshot before_create = snapshot();
 
@@ -142,28 +162,37 @@ extern "C" void app_main() {
       heap_caps_malloc(total_samples * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   auto* out_a = static_cast<int16_t*>(
       heap_caps_malloc(total_samples * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (input == nullptr || out_a == nullptr) {
+  auto* mask_codes = static_cast<int16_t*>(
+      heap_caps_malloc(kMaskTotalValues * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (input == nullptr || out_a == nullptr || mask_codes == nullptr) {
     printf("BENCH FAIL test buffer allocation\n");
-    heap_caps_free(input);
+    heap_caps_free(mask_codes);
     heap_caps_free(out_a);
+    heap_caps_free(input);
     lbmcrn::destroy(a);
     return;
   }
   fill_test_vector(input, total_samples);
   std::memset(out_a, 0, total_samples * sizeof(int16_t));
+  std::memset(mask_codes, 0, kMaskTotalValues * sizeof(int16_t));
   printf("phase1_input_fnv1a32=0x%08x\n",
          static_cast<unsigned>(fnv1a32(reinterpret_cast<const uint8_t*>(input),
                                        total_samples * sizeof(int16_t))));
 
-  // Phase 1: 512 consecutive hops + flush.
+  // Phase 1: 512 consecutive hops + flush. The startup hop (k == 0) is not
+  // included in steady-state timing or heap-drift windows.
   int16_t hop_out[kHop];
   size_t out_samples = 0;
   uint64_t total_us = 0;
   uint32_t max_us = 0;
   uint32_t over_hop = 0;
   uint32_t startup_shape_errors = 0;
+  uint32_t startup_us = 0;
+  uint32_t steady_hops = 0;
   size_t emitted_total = 0;
-  const HeapSnapshot run_start = snapshot();
+  size_t mask_capture_errors = 0;
+  int32_t mask_exponents[kMaskFrames] = {0};
+  HeapSnapshot run_start = snapshot();
 
   for (int k = 0; k < kHops; ++k) {
     const int64_t start = now_us();
@@ -182,12 +211,29 @@ extern "C" void app_main() {
       std::memcpy(out_a + static_cast<size_t>(k - 1) * kHop, hop_out, kHopBytes);
     }
     emitted_total += out_samples;
-    total_us += elapsed;
-    if (elapsed > max_us) {
-      max_us = elapsed;
+
+    if (k < kMaskFrames) {
+      size_t mask_count = 0;
+      int32_t mask_exponent = 0;
+      const lbmcrn::Status mask_status =
+          lbmcrn::copy_last_mask(a, mask_codes + static_cast<size_t>(k) * kMaskValues,
+                                 kMaskValues, &mask_count, &mask_exponent);
+      if (mask_status != lbmcrn::Status::kOk || mask_count != kMaskValues) {
+        ++mask_capture_errors;
+      }
+      mask_exponents[k] = mask_exponent;
     }
-    if (k > 1 && elapsed > 16000u) {
-      ++over_hop;
+
+    if (k == 0) {
+      startup_us = elapsed;
+      run_start = snapshot();
+    } else {
+      ++steady_hops;
+      total_us += elapsed;
+      max_us = std::max(max_us, elapsed);
+      if (elapsed > 16000u) {
+        ++over_hop;
+      }
     }
   }
 
@@ -207,6 +253,14 @@ extern "C" void app_main() {
   const lbmcrn::Status post_flush_status =
       lbmcrn::process_256(a, input, hop_out, &post_flush_samples);
 
+  uint32_t pcm_peak = 0;
+  for (size_t i = 0; i < total_samples; ++i) {
+    const int32_t value = out_a[i];
+    const uint32_t magnitude =
+        value < 0 ? static_cast<uint32_t>(-value) : static_cast<uint32_t>(value);
+    pcm_peak = std::max(pcm_peak, magnitude);
+  }
+
   printf("phase1_hops=%d\n", kHops);
   printf("phase1_frames_processed=%u\n", static_cast<unsigned>(lbmcrn::frames_processed(a)));
   printf("phase1_startup_shape_errors=%u\n", static_cast<unsigned>(startup_shape_errors));
@@ -220,14 +274,82 @@ extern "C" void app_main() {
   printf("phase1_expected_output_samples=%u\n", static_cast<unsigned>(kHops * kHop));
   printf("phase1_length_conserved=%d\n",
          emitted_total == static_cast<size_t>(kHops) * kHop ? 1 : 0);
+  printf("phase1_startup_us=%u\n", static_cast<unsigned>(startup_us));
+  printf("phase1_steady_hops=%u\n", static_cast<unsigned>(steady_hops));
   printf("phase1_compute_total_us=%llu\n", static_cast<unsigned long long>(total_us));
-  printf("phase1_compute_mean_us=%u\n", static_cast<unsigned>(total_us / kHops));
+  printf("phase1_compute_mean_us=%u\n",
+         static_cast<unsigned>(steady_hops == 0 ? 0 : total_us / steady_hops));
   printf("phase1_compute_max_us=%u\n", static_cast<unsigned>(max_us));
   printf("phase1_over_hop=%u\n", static_cast<unsigned>(over_hop));
   printf("phase1_heap_drift_internal=%u\n",
          static_cast<unsigned>(run_start.internal_free - run_end.internal_free));
   printf("phase1_heap_drift_psram=%u\n",
          static_cast<unsigned>(run_start.psram_free - run_end.psram_free));
+  printf("phase1_task_stack_high_water_bytes=%u\n",
+         static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t)));
+
+  // Numeric verification evidence: 64-frame INT16 mask digest/exponents and
+  // the phase-1 PCM digest. The optional dumps are printed after phase 1, so
+  // they never affect the measured real-time path.
+  printf("phase1_mask_frames=%d\n", kMaskFrames);
+  printf("phase1_mask_values=%u\n", static_cast<unsigned>(kMaskTotalValues));
+  printf("phase1_mask_capture_errors=%u\n", static_cast<unsigned>(mask_capture_errors));
+  printf("phase1_mask_sequence_fnv1a32=0x%08x\n",
+         static_cast<unsigned>(fnv1a32(reinterpret_cast<const uint8_t*>(mask_codes),
+                                       kMaskTotalValues * sizeof(int16_t))));
+  printf("phase1_mask_exponents=");
+  for (int i = 0; i < kMaskFrames; ++i) {
+    printf(i == 0 ? "%d" : ",%d", static_cast<int>(mask_exponents[i]));
+  }
+  printf("\n");
+  printf("phase1_mask_frame_fnv1a32=");
+  for (int frame = 0; frame < kMaskFrames; ++frame) {
+    const uint32_t frame_hash =
+        fnv1a32(reinterpret_cast<const uint8_t*>(
+                    mask_codes + static_cast<size_t>(frame) * kMaskValues),
+                kMaskValues * sizeof(int16_t));
+    printf(frame == 0 ? "0x%08x" : ",0x%08x", static_cast<unsigned>(frame_hash));
+  }
+  printf("\n");
+  printf("phase1_pcm_samples=%u\n", static_cast<unsigned>(total_samples));
+  printf("phase1_pcm_fnv1a32=0x%08x\n",
+         static_cast<unsigned>(fnv1a32(reinterpret_cast<const uint8_t*>(out_a),
+                                       total_samples * sizeof(int16_t))));
+  printf("phase1_pcm_peak=%u\n", static_cast<unsigned>(pcm_peak));
+
+#if LBMCRN_BENCH_DUMP_MASK
+  printf("MASK_DUMP_BEGIN\n");
+  for (int frame = 0; frame < kMaskFrames; ++frame) {
+    const int16_t* row = mask_codes + static_cast<size_t>(frame) * kMaskValues;
+    for (size_t i = 0; i < kMaskValues; ++i) {
+      print_hex_sample(row[i], i == 0);
+    }
+    printf("\n");
+    if ((frame & 7) == 7) {
+      fflush(stdout);
+      vTaskDelay(1);
+    }
+  }
+  printf("MASK_DUMP_END\n");
+  fflush(stdout);
+#endif
+
+#if LBMCRN_BENCH_DUMP_PCM
+  printf("PCM_DUMP_BEGIN\n");
+  for (size_t base = 0; base < total_samples; base += kPcmDumpChunk) {
+    const size_t end = std::min(base + kPcmDumpChunk, total_samples);
+    for (size_t i = base; i < end; ++i) {
+      print_hex_sample(out_a[i], i == base);
+    }
+    printf("\n");
+    if (((base / kPcmDumpChunk) & 31u) == 31u) {
+      fflush(stdout);
+      vTaskDelay(1);
+    }
+  }
+  printf("PCM_DUMP_END\n");
+  fflush(stdout);
+#endif
 
   // Phase 2: reset() then replay the same 512 hops; outputs must be identical.
   size_t replay_mismatch_samples = 0;
@@ -263,7 +385,8 @@ extern "C" void app_main() {
   printf("phase2_replay_mismatch_hops=%u\n", static_cast<unsigned>(replay_mismatch_hops));
 
   // Phase 3: two independent instances, interleaved, must both reproduce A's
-  // first-run outputs.
+  // first-run outputs. This proves audio-path output isolation; create/destroy
+  // of different instances is serialised by this single-threaded benchmark.
   lbmcrn::Instance* b = nullptr;
   const lbmcrn::Status create_b_status = lbmcrn::create_and_init(&b, config);
   size_t dual_a_mismatch_samples = 0;
@@ -294,9 +417,12 @@ extern "C" void app_main() {
   printf("phase3_dual_b_mismatch_samples=%u\n", static_cast<unsigned>(dual_b_mismatch_samples));
   printf("phase3_instances_isolated=%d\n",
          (dual_a_mismatch_samples == 0 && dual_b_mismatch_samples == 0) ? 1 : 0);
+  printf("final_task_stack_high_water_bytes=%u\n",
+         static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t)));
 
   lbmcrn::destroy(b);
   lbmcrn::destroy(a);
+  heap_caps_free(mask_codes);
   heap_caps_free(out_a);
   heap_caps_free(input);
 

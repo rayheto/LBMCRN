@@ -87,7 +87,8 @@ Status validate_config(const Config& config) noexcept {
       return Status::kInvalidArg;
     }
   } else if (config.model_source == ModelSource::kMemoryBuffer) {
-    if (config.model_buffer == nullptr || config.model_buffer_bytes == 0) {
+    if (config.model_buffer == nullptr ||
+        config.model_buffer_bytes < kInt16PackageBytes) {
       return Status::kInvalidArg;
     }
   } else {
@@ -364,6 +365,18 @@ void write_quant(dl::TensorBase* tensor, const float* x, int n) noexcept {
   }
 }
 
+int64_t requantize_shift(int32_t sample, int shift) noexcept {
+  // The frozen graph's exponents differ by only a few bits. Clamp defensively
+  // so an unexpected |shift| >= 31 can never reach a shift with undefined
+  // behaviour; wide shifts saturate like the original requantisation.
+  const int clamped = shift > 31 ? 31 : (shift < -31 ? -31 : shift);
+  if (clamped >= 0) {
+    return static_cast<int64_t>(sample) * (static_cast<int64_t>(1) << clamped);
+  }
+  return (static_cast<int64_t>(sample) + (static_cast<int64_t>(1) << (-clamped - 1))) >>
+         (-clamped);
+}
+
 void carry_states(Instance* inst) noexcept {
   const int count = inst->state_count;
   int exponents[kStatePorts];
@@ -397,24 +410,23 @@ void carry_states(Instance* inst) noexcept {
       auto* d = dst->get_element_ptr<int16_t>();
       const auto* sp = reinterpret_cast<const int16_t*>(snap);
       for (int j = 0; j < dst->get_size(); ++j) {
-        int32_t v = shift >= 0
-                        ? (static_cast<int32_t>(sp[j]) * (1 << shift))
-                        : ((static_cast<int32_t>(sp[j]) + (1 << (-shift - 1))) >> (-shift));
-        v = std::max<int32_t>(-32768, std::min<int32_t>(32767, v));
+        int64_t v = requantize_shift(sp[j], shift);
+        v = std::max<int64_t>(-32768, std::min<int64_t>(32767, v));
         d[j] = static_cast<int16_t>(v);
       }
     } else if (dst->get_dtype() == dl::DATA_TYPE_INT8) {
       auto* d = dst->get_element_ptr<int8_t>();
       const auto* sp = reinterpret_cast<const int8_t*>(snap);
       for (int j = 0; j < dst->get_size(); ++j) {
-        int32_t v = shift >= 0
-                        ? (static_cast<int32_t>(sp[j]) * (1 << shift))
-                        : ((static_cast<int32_t>(sp[j]) + (1 << (-shift - 1))) >> (-shift));
-        v = std::max<int32_t>(-128, std::min<int32_t>(127, v));
+        int64_t v = requantize_shift(sp[j], shift);
+        v = std::max<int64_t>(-128, std::min<int64_t>(127, v));
         d[j] = static_cast<int8_t>(v);
       }
     } else {
-      std::memcpy(dst->data, snap, static_cast<size_t>(dst->get_bytes()));
+      // Non-integer state ports are not produced by the frozen INT16 graph.
+      // Use TensorBase::assign so any future float port keeps ESP-DL's
+      // exponent/dtype conversion semantics instead of a raw copy.
+      dst->assign(src);
     }
   }
 }
@@ -630,6 +642,12 @@ Status initialize_instance(Instance* inst, const Config& config) noexcept {
   inst->frames = 0;
   inst->primed = false;
   inst->flushed = false;
+  // Execute the zero-input causal burn-in here, while the caller is still in
+  // create_and_init(). This moves every ESP-DL GRU lazy allocation out of the
+  // real-time path and leaves the instance ready for a single-inference first
+  // process_256() call. It also matches Python StreamingLBMCRN's burn-in
+  // state; the first real hop is still frame 1 and is discarded.
+  process_frame(inst, nullptr, nullptr, false);
   return Status::kOk;
 }
 
@@ -703,6 +721,9 @@ Status reset(Instance* inst) noexcept {
   inst->primed = false;
   inst->flushed = false;
   clear_states(inst);
+  // Replay the same zero-input burn-in used by create_and_init so reset()
+  // restores an identical post-burn-in model/OLA state without allocating.
+  process_frame(inst, nullptr, nullptr, false);
   return Status::kOk;
 }
 
@@ -722,9 +743,9 @@ Status process_256(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16,
   }
 
   if (!inst->primed) {
-    // Python StreamingLBMCRN burn-in: run one all-zero causal frame, then the
-    // first real hop, and discard both outputs. Subsequent calls emit audio.
-    process_frame(inst, nullptr, nullptr, false);
+    // The zero-input burn-in was already executed by create_and_init()/reset().
+    // Run only the first real frame [0, hop0] and discard its output, keeping
+    // the Python StreamingLBMCRN one-hop alignment.
     process_frame(inst, in_pcm16, nullptr, false);
     inst->primed = true;
     inst->frames += 1u;
@@ -753,6 +774,8 @@ Status flush(Instance* inst, int16_t* out_pcm16, size_t* out_samples) noexcept {
     return Status::kOk;
   }
   if (!inst->primed) {
+    std::memset(inst->ola_y, 0, sizeof(inst->ola_y));
+    std::memset(inst->ola_w, 0, sizeof(inst->ola_w));
     inst->flushed = true;
     return Status::kOk;
   }
@@ -779,6 +802,38 @@ void destroy(Instance* inst) noexcept {
   release_allocations(inst);
   inst->initialized = false;
   allocator.free(self_mem, allocator.ctx);
+}
+
+Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
+                      size_t* out_count, int32_t* out_exponent) noexcept {
+  if (inst == nullptr || !inst->initialized) {
+    return Status::kNotInitialized;
+  }
+  if (out_codes == nullptr || out_count == nullptr || out_exponent == nullptr) {
+    return Status::kInvalidArg;
+  }
+  *out_count = 0;
+  *out_exponent = 0;
+  if (inst->mask_out == nullptr ||
+      inst->mask_out->get_dtype() != dl::DATA_TYPE_INT16) {
+    return Status::kUnsupported;
+  }
+  if (capacity < kMaskInt16Values) {
+    return Status::kInvalidArg;
+  }
+  const auto* q = inst->mask_out->get_element_ptr<int16_t>();
+  for (size_t f = 0; f < kMaskBands; ++f) {
+    if (inst->mask_nchw) {
+      out_codes[f] = q[f];
+      out_codes[kMaskBands + f] = q[kMaskBands + f];
+    } else {
+      out_codes[f] = q[2 * f];
+      out_codes[kMaskBands + f] = q[2 * f + 1];
+    }
+  }
+  *out_count = kMaskInt16Values;
+  *out_exponent = inst->mask_out->get_exponent();
+  return Status::kOk;
 }
 
 uint32_t frames_processed(const Instance* inst) noexcept {

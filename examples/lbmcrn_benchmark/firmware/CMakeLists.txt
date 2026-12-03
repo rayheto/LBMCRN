@@ -142,3 +142,17 @@ set(CAP2_I2S_POLY3 "0" CACHE STRING "unused in the pure-inference benchmark")
 set(CAP2_BUILD_DESC "${CAP2_BUILD_MODE},gui=${CAP2_GRU_INTERNAL},gls=${CAP2_GRU_SHARED_LUT},gb=${CAP2_GRU_BATCH},gtile=${CAP2_GRU_TILE},fq=${CAP2_FAST_QUANT},ft=${CAP2_FAST_TRANSPOSE},cf=${CAP2_CONCAT_FAST},vt=${CAP2_VIEW_TRANSPOSE},gemv=${CAP2_MIX_GEMV},fc=${CAP2_TIMEFC_UNPACK},i2s=0,poly3=0,ctrl=${CAP2_CTRL_PRIO},lut=${CAP2_LUT_FAST},gmp=${CAP2_GRU_MEM_PROFILE},audit=1")
 idf_build_set_property(COMPILE_DEFINITIONS "CAP2_BUILD_DESC=\"${CAP2_BUILD_DESC}\"" APPEND)
 message(STATUS "CAP2_BUILD_DESC=${CAP2_BUILD_DESC}")
+# Optional numeric-verification dumps. Both default off so normal benchmark
+# output stays compact; they are printed after phase 1 and never affect the
+# measured real-time path.
+set(LBMCRN_BENCH_DUMP_MASK "0" CACHE STRING "1=dump 64x258 INT16 mask codes over UART")
+if(LBMCRN_BENCH_DUMP_MASK)
+    idf_build_set_property(COMPILE_DEFINITIONS "LBMCRN_BENCH_DUMP_MASK=1" APPEND)
+endif()
+message(STATUS "LBMCRN_BENCH_DUMP_MASK=${LBMCRN_BENCH_DUMP_MASK}")
+
+set(LBMCRN_BENCH_DUMP_PCM "0" CACHE STRING "1=dump phase-1 PCM16 output over UART")
+if(LBMCRN_BENCH_DUMP_PCM)
+    idf_build_set_property(COMPILE_DEFINITIONS "LBMCRN_BENCH_DUMP_PCM=1" APPEND)
+endif()
+message(STATUS "LBMCRN_BENCH_DUMP_PCM=${LBMCRN_BENCH_DUMP_PCM}")

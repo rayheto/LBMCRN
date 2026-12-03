@@ -51,6 +51,7 @@ lbmcrn::destroy(inst);
 | `process_256()` | First call after create/reset is the startup hop (`*out_samples == 0`, optional output buffer zeroed). Later calls emit 256 samples. Returns `kInvalidState` after `flush()` until `reset()`. |
 | `flush()` | Drains the final 256-sample OLA tail with `ola_y[i] / max(ola_w[i], 1e-8f)`. Idempotent; returns `*out_samples == 0` before any input or on a second call. |
 | `destroy()` | Releases model, kissfft configurations, state snapshots and the instance. `nullptr`-safe. |
+| `copy_last_mask()` | Diagnostic only: copy the most recent INT16 mask codes (canonical real-then-imaginary order) and exponent for parity tooling. No allocation; returns `kUnsupported` on the host backend. |
 | `frames_processed()` / `is_flushed()` / `startup_complete()` | Read-only, `nullptr`-safe queries. |
 
 ### `Config` and `Allocator`
@@ -59,7 +60,9 @@ lbmcrn::destroy(inst);
   partition named by `partition_label` (`"models"` by default).
 - `model_source = kMemoryBuffer` reads a caller-owned read-only buffer
   (`model_buffer` + `model_buffer_bytes`); the buffer must stay valid for the
-  instance lifetime and should be 16-byte aligned.
+  instance lifetime, should be 16-byte aligned, and must be at least
+  `kInt16PackageBytes` (133,680 B). The component does not copy or verify the
+  package identity.
 - `arena_bytes` (default 0) and `param_copy` (default true) are passed to
   ESP-DL unchanged.
 - `runtime_mode` selects `kSingleCore` (default, the accepted recipe) or
@@ -77,11 +80,15 @@ lbmcrn::destroy(inst);
   none of that is in the component.
 - 512-sample analysis window / 256-sample hop. The 16 ms hop is the frame
   period, not an acoustic end-to-end latency.
-- **Startup alignment matches `stream/streamer.py`:** the first input hop runs
-  the causal burn-in frame and the first real frame, then reports
+- **Startup alignment matches `stream/streamer.py`:** `create_and_init()` and
+  `reset()` execute the zero-input causal burn-in frame, which also moves every
+  ESP-DL GRU lazy allocation out of the real-time path. The first input hop
+  then runs only frame 1 `[0, hop0]`, discards its output and reports
   `*out_samples == 0`. From the second input hop onward every call emits 256
   samples. The startup hop may pass `out_pcm16 == nullptr`; if a buffer is
   supplied, 256 zero samples are written.
+- **Steady-state timing:** `process_256()` runs exactly one model inference on
+  every call, including the startup hop, and performs no dynamic allocation.
 - **`flush()`** drains one final 256-sample hop from the OLA accumulator with
   squared-window normalisation (`ola_y / max(ola_w, 1e-8f)`), where `ola_w`
   accumulates `window[i] * window[i]`. After an integral number of input hops,
@@ -98,18 +105,26 @@ lbmcrn::destroy(inst);
 
 ## Threading and state
 
-- All mutable state lives in `Instance`. Separate instances are fully isolated
-  and share no mutable global state.
+- The audio processing path (`process_256()`, `flush()`, `reset()`) keeps all
+  mutable audio state in `Instance`; separate instances have isolated outputs.
+- Under the r5 `CAP2_GRU_SHARED_LUT=1` recipe, `create_and_init()` and
+  `destroy()` update ESP-DL's reference-counted shared GRU lookup-table
+  registry. Cross-instance creation/destruction must therefore be serialised
+  by the caller. Concurrent processing of already-created instances remains
+  isolated.
 - One instance must be driven by one thread at a time. Serialise calls to the
   same instance in the caller.
-- `process_256()`, `flush()` and `reset()` perform no dynamic allocation.
-  Model loading and port/state-snapshot setup happen only in
-  `create_and_init()`.
+- `process_256()`, `flush()` and `reset()` perform no dynamic allocation. The
+  burn-in executed by `create_and_init()`/`reset()` warms the ESP-DL GRU caches
+  so the first real-time call does not allocate either.
 
 ## Resource contract
 
-`query_resources()` is backend-tagged. The numbers below are from the verified
-ESP-IDF 5.5.5 / esp32s3 build and are also printed at runtime by the benchmark.
+`query_resources()` is backend-tagged. `state_bytes` below is a compile-time
+`sizeof` measurement from the verified ESP-IDF 5.5.5 / esp32s3 build. The
+PSRAM/SRAM increments are inherited probe-scope constants for the frozen
+package, not new on-device benchmark measurements; the benchmark prints them
+and its own heap deltas when it is run on hardware.
 
 | Field | Target backend | Host reference |
 | --- | ---: | ---: |
@@ -159,13 +174,20 @@ ESP-IDF 5.5.5 clean builds of the two examples that consume this component:
 
 | Project | Application binary | Result |
 | --- | ---: | --- |
-| `examples/xiao_xvf3800_uac` | 1,123,424 B (`0x112460`) | zero errors |
-| `examples/lbmcrn_benchmark` | 1,050,320 B (`0x1006D0`) | zero errors |
+| `examples/xiao_xvf3800_uac` | 1,124,016 B (`0x1126B0`) | zero errors |
+| `examples/lbmcrn_benchmark` | 1,052,512 B (`0x100F60`) | zero errors |
 
 Both builds apply the complete r5 `CAP2_*` recipe (`all_psram`, shared LUT,
 batched GRU, fast quantisation/transpose, LUT fast path, etc.) to the component
 and the vendored ESP-DL. On-device benchmark execution and the XIAO 300 s /
 10-round regression must be run on hardware; they are not claimed here.
+
+The benchmark prints a 64-frame INT16 mask digest/exponents and a phase-1 PCM
+digest, and can emit optional full mask/PCM dumps. The host tool
+`examples/lbmcrn_benchmark/host/reference.py --verify-device` compares those
+dumps against a mask reference and a `StreamingLBMCRN` PCM reference
+(`mask_max_lsb`, PCM `max_abs_diff`). The verification tooling is ready; the
+on-device parity/PCM run awaits a hardware window.
 
 ## Licensing
 

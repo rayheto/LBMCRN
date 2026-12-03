@@ -49,6 +49,7 @@ CPP_HARNESS_SRC = r"""#include "lbmcrn_component.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <new>
 
 static volatile bool g_in_rt_zone = false;
@@ -202,6 +203,11 @@ int main() {
   assert(detail::to_pcm16(-2.0) == -32768);
   assert(detail::to_pcm16(32767.0 * lsb) == 32767);
   assert(detail::to_pcm16(-32768.0 * lsb) == -32768);
+  const double nan_value = std::numeric_limits<double>::quiet_NaN();
+  const double inf_value = std::numeric_limits<double>::infinity();
+  assert(detail::to_pcm16(nan_value) == 0);
+  assert(detail::to_pcm16(inf_value) == 32767);
+  assert(detail::to_pcm16(-inf_value) == -32768);
 
   // 3. Negative API and configuration validation.
   Ctx ctx;
@@ -230,6 +236,20 @@ int main() {
   Config bad_mode = config;
   bad_mode.runtime_mode = static_cast<RuntimeMode>(99);
   assert(create_and_init(&untouched, bad_mode) == Status::kInvalidArg);
+  assert(untouched == reinterpret_cast<Instance*>(static_cast<uintptr_t>(1)));
+
+  Config big_arena = config;
+  big_arena.arena_bytes =
+      static_cast<size_t>(std::numeric_limits<int>::max()) + 1u;
+  assert(create_and_init(&untouched, big_arena) == Status::kInvalidArg);
+  assert(untouched == reinterpret_cast<Instance*>(static_cast<uintptr_t>(1)));
+
+  int16_t short_buffer[1] = {0};
+  Config short_model = config;
+  short_model.model_source = ModelSource::kMemoryBuffer;
+  short_model.model_buffer = short_buffer;
+  short_model.model_buffer_bytes = sizeof(short_buffer);
+  assert(create_and_init(&untouched, short_model) == Status::kInvalidArg);
   assert(untouched == reinterpret_cast<Instance*>(static_cast<uintptr_t>(1)));
 
   // OOM rollback at every allocation index.
@@ -289,6 +309,17 @@ int main() {
   assert(frames_processed(inst) == 0);
   assert(!is_flushed(inst));
   assert(!startup_complete(inst));
+
+  int16_t mask_codes[kMaskInt16Values] = {0};
+  size_t mask_count = 123;
+  int32_t mask_exponent = 123;
+  assert(copy_last_mask(nullptr, mask_codes, kMaskInt16Values, &mask_count,
+                        &mask_exponent) == Status::kNotInitialized);
+  assert(copy_last_mask(inst, nullptr, kMaskInt16Values, &mask_count,
+                        &mask_exponent) == Status::kInvalidArg);
+  assert(copy_last_mask(inst, mask_codes, kMaskInt16Values, &mask_count,
+                        &mask_exponent) == Status::kUnsupported);
+  assert(mask_count == 0 && mask_exponent == 0);
 
   assert(process_256(inst, nullptr, out, &count) == Status::kInvalidArg);
   assert(process_256(inst, in, out, nullptr) == Status::kInvalidArg);

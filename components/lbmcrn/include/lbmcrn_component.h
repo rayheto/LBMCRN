@@ -32,11 +32,18 @@
 //
 // Threading and state
 // -------------------
-// * An `Instance` owns all mutable state. Distinct instances share no
-//   mutable global state and are fully isolated.
+// * Audio processing path: `process_256()`, `flush()` and `reset()` keep all
+//   mutable audio state inside `Instance`. Distinct instances share no mutable
+//   audio state and their outputs are fully isolated.
+// * `create_and_init()` and `destroy()` are not mutually thread-safe on the
+//   ESP-IDF target when the r5 recipe sets `CAP2_GRU_SHARED_LUT=1`: ESP-DL
+//   keeps a reference-counted shared GRU lookup-table registry, so callers
+//   must serialise creation/destruction of different instances. Audio
+//   processing of already-created instances remains isolated.
 // * One instance must be driven by one thread at a time; serialise calls to
-//   the same instance in the caller. `process_256()`, `flush()` and
-//   `reset()` perform no dynamic allocation.
+//   the same instance in the caller. `process_256()`, `flush()` and `reset()`
+//   perform no dynamic allocation: the one-time ESP-DL GRU cache warm-up is
+//   executed inside `create_and_init()` (and replayed inside `reset()`).
 
 #include <cstddef>
 #include <cstdint>
@@ -52,6 +59,10 @@ constexpr size_t kHopSamples = 256;
 constexpr size_t kAnalysisWindowSamples = 512;
 constexpr size_t kModelParams = 29220;
 constexpr size_t kInt16PackageBytes = 133680;
+// The frozen graph exposes a 129-band complex mask. Diagnostic mask copies
+// use a canonical [2][129] layout: all real parts, then all imaginary parts.
+constexpr size_t kMaskBands = 129;
+constexpr size_t kMaskInt16Values = 2 * kMaskBands;
 
 // Identity of the frozen INT16 package used by the ESP-IDF target backend.
 // The host contract/reference backend deliberately reports a different
@@ -99,7 +110,9 @@ struct Config {
   ModelSource model_source = ModelSource::kFlashPartition;
   const char* partition_label = "models";
   // Used when model_source == kMemoryBuffer. The buffer must stay valid for
-  // the lifetime of the instance and should be 16-byte aligned.
+  // the lifetime of the instance, should be 16-byte aligned, and must contain
+  // at least kInt16PackageBytes bytes. The component does not copy or verify
+  // the flatbuffer; the caller owns its lifetime and identity.
   const void* model_buffer = nullptr;
   size_t model_buffer_bytes = 0;
 
@@ -152,8 +165,10 @@ Status reset(Instance* inst) noexcept;
 //   If `out_pcm16` is non-null the first 256 samples are written as silence;
 //   callers may pass nullptr when they do not need a buffer.
 // * Later calls: `*out_samples` is set to 256 and `out_pcm16` is required.
-// * No dynamic allocation. Returns `kInvalidState` after `flush()` until
-//   `reset()`.
+// * No dynamic allocation. The causal burn-in frame is executed by
+//   `create_and_init()` and replayed by `reset()`, so the first and every
+//   later call runs exactly one model inference.
+// * Returns `kInvalidState` after `flush()` until `reset()`.
 Status process_256(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16,
                    size_t* out_samples) noexcept;
 
@@ -166,6 +181,19 @@ Status flush(Instance* inst, int16_t* out_pcm16, size_t* out_samples) noexcept;
 // Release an instance. Safe with nullptr and with partially initialised
 // instances.
 void destroy(Instance* inst) noexcept;
+
+// Diagnostic only: copy the last model mask integer codes and their exponent.
+//
+// The target backend returns the frozen graph's INT16 mask in canonical
+// [2][kMaskBands] order (real parts, then imaginary parts), independent of the
+// tensor's NCHW/NHWC layout. `capacity` must be at least
+// `kMaskInt16Values`; `*out_count` receives the number of int16 codes written.
+// This function performs no allocation and is not part of the audio path.
+// The host contract/reference backend returns `kUnsupported` because it does
+// not execute the model. Call after `process_256()` or `flush()` to read the
+// most recent inference's mask.
+Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
+                      size_t* out_count, int32_t* out_exponent) noexcept;
 
 // Read-only queries; null-safe (return 0/false).
 // `frames_processed` counts input hops accepted since create/reset.

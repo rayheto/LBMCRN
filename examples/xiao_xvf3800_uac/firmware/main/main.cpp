@@ -63,6 +63,7 @@ size_t ring_read = 0, ring_count = 0;
 portMUX_TYPE ring_lock = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE compute_lock = portMUX_INITIALIZER_UNLOCKED;
 uint64_t compute_total_us = 0;
+unsigned compute_frames = 0;
 unsigned boot_ms = 0;
 
 void update_max(std::atomic<unsigned> &value, unsigned supplied) {
@@ -242,10 +243,6 @@ void process_audio(void *) {
         size_t out_samples = 0;
         const lbmcrn::Status status = lbmcrn::process_256(engine, input, output, &out_samples);
         unsigned elapsed = unsigned(esp_timer_get_time() - start);
-        portENTER_CRITICAL(&compute_lock);
-        compute_total_us += elapsed;
-        portEXIT_CRITICAL(&compute_lock);
-        update_max(stats.compute_max_us, elapsed);
         if (status != lbmcrn::Status::kOk) {
             stats.stage = 95;
             std::memset(output, 0, sizeof(output));
@@ -253,10 +250,18 @@ void process_audio(void *) {
         }
         // The component's first hop is the one-hop causal warm-up and emits
         // no audio. Keep the USB stream paced with one silent hop; the hop is
-        // excluded from the steady-state over-deadline counter below.
+        // excluded from the steady-state mean/max/over-deadline counters.
         const bool startup_hop = (out_samples == 0);
-        if (startup_hop) std::memset(output, 0, sizeof(output));
-        if (elapsed > 16000 && !startup_hop) ++stats.over_hop;
+        if (startup_hop) {
+            std::memset(output, 0, sizeof(output));
+        } else {
+            portENTER_CRITICAL(&compute_lock);
+            compute_total_us += elapsed;
+            ++compute_frames;
+            portEXIT_CRITICAL(&compute_lock);
+            update_max(stats.compute_max_us, elapsed);
+            if (elapsed > 16000) ++stats.over_hop;
+        }
         uint64_t input_energy = 0, output_energy = 0;
         unsigned input_peak = 0, output_peak = 0;
         for (int i = 0; i < AUDIO_HOP; ++i) {
@@ -347,6 +352,7 @@ extern "C" bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
         unsigned processed = stats.processed_frames.load();
         portENTER_CRITICAL(&compute_lock);
         uint64_t total_us = compute_total_us;
+        unsigned compute_count = compute_frames;
         portEXIT_CRITICAL(&compute_lock);
         int length = snprintf(reply, sizeof(reply),
             "{\"firmware\":\"xvf16-uac-r5\",\"device_id\":\"%s\",\"download_protocol\":1,\"stage\":%u,\"uptime_ms\":%u,\"sample_rate\":16000,\"channel\":0,"
@@ -362,7 +368,7 @@ extern "C" bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
             stats.version[0],stats.version[1],stats.version[2],
             stats.left[0],stats.left[1],stats.right[0],stats.right[1],
             stats.rx_frames.load(),processed,stats.rx_errors.load(),stats.dma_overruns.load(),stats.input_drops.load(),
-            stats.over_hop.load(),processed?unsigned(total_us/processed):0,stats.compute_max_us.load(),
+            stats.over_hop.load(),compute_count?unsigned(total_us/compute_count):0,stats.compute_max_us.load(),
             stats.usb_samples.load(),stats.usb_underflows.load(),stats.usb_overflows.load(),unsigned(queued),
             stats.input_peak.load(),stats.output_peak.load(),stats.input_rms.load(),stats.output_rms.load(),
             unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
