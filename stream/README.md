@@ -79,6 +79,6 @@ python -m unittest tests/test_streaming.py
 
 The test suite verifies `< 1e-5` point-by-point equivalence against full-file `LBMCRN.forward()` across 513 non-hop-aligned frames, short boundary lengths (`1` to `16000`), variable chunk sizes, utterance-to-utterance and mid-stream `reset()`, `flush()` semantics, multi-instance isolation, O(1) steady-state memory, and failure-detection proofs for naive chunking and missing `reset()`.
 
-## Embedded C++ / ESP-IDF Component Status
+## Embedded C++ / ESP-IDF Component
 
-This package provides the validated Python host streaming reference and regression suite. Packaging the standalone C++ / ESP-IDF `components/lbmcrn` firmware component remains tracked as separate embedded deployment work.
+The standalone C++17 ESP-IDF component is [`components/lbmcrn`](../components/lbmcrn/README.md). It follows the same one-hop startup alignment as this Python streaming API and implements bounded-memory processing with a caller-provided allocator, zero real-time allocation, `flush()` tail draining and PCM16 output. On-device consumers are the [`examples/xiao_xvf3800_uac`](../examples/xiao_xvf3800_uac/README.md) USB audio example and the [`examples/lbmcrn_benchmark`](../examples/lbmcrn_benchmark/README.md) pure-inference benchmark.

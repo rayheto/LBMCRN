@@ -16,7 +16,7 @@
     }
   },
   "algorithm_status": "frozen",
-  "device_acceptance": "runtime and 64-frame mask parity measured; full PCM quality and I2S pending",
+  "device_acceptance": "inline-engine build: runtime and 64-frame mask parity measured; componentized benchmark: 512 hops accepted, zero heap drift and zero over-deadline hops, deterministic mask/PCM digests; componentized XIAO build: 2 USB flash/verify/recovery cycles and a 300 s UAC2 recording accepted; value-level mask parity for the componentized benchmark, full PCM quality, human listening and multi-hour soak pending",
   "device_memory_profile": "all_psram",
   "device_activation_backend": "arithmetic_prelu"
 }
