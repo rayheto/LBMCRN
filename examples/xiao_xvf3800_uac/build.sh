@@ -7,11 +7,4 @@ build_dir="${LBMCRN_BUILD_DIR:-$script_dir/build}"
 
 : "${IDF_PATH:?Source ESP-IDF 5.5 (export.sh) before running this script}"
 
-idf.py -C "$project_dir" -B "$build_dir" \
-    -D CAP2_BUILD_MODE=release \
-    -D CAP2_GRU_INTERNAL=1 -D CAP2_GRU_MEM_PROFILE=all_psram \
-    -D CAP2_GRU_SHARED_LUT=1 -D CAP2_GRU_BATCH=1 -D CAP2_GRU_TILE=8 \
-    -D CAP2_FAST_QUANT=1 -D CAP2_FAST_TRANSPOSE=1 \
-    -D CAP2_CONCAT_FAST=1 -D CAP2_VIEW_TRANSPOSE=1 \
-    -D CAP2_MIX_GEMV=2 -D CAP2_TIMEFC_UNPACK=1 -D CAP2_LUT_FAST=1 \
-    "$@"
+idf.py -C "$project_dir" -B "$build_dir" "$@"

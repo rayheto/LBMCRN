@@ -55,12 +55,12 @@ steady-state over-deadline counter.
 
 ```text
 examples/xiao_xvf3800_uac/
-  build.sh                  ESP-IDF build wrapper
+  build.sh                  thin idf.py build wrapper
   firmware/
-    CMakeLists.txt          project and r5 build switches
+    CMakeLists.txt          standard ESP-IDF project file (PROJECT_VER=xvf16-uac-r5)
     partitions.csv          app at 0x10000, models at 0x610000
-    sdkconfig               accepted ESP-IDF 5.5.5 configuration
-    main/                   firmware sources and pinned component manifest
+    sdkconfig.defaults      minimal ESP-IDF 5.5.5 project defaults
+    main/                   firmware sources, Kconfig.projbuild, and component manifest
     components/usb_device_uac/  Espressif UAC 1.3.2 plus the r5 patches
   host/
     device.py               stats, bypass, bootloader and flash/verify tool
@@ -73,12 +73,16 @@ The shared dependencies are at the repository root:
 ```text
 components/esp-dl/          ESP-DL 3.3.14 with the r5 kernels/placement switches
 components/kissfft/         vendored KISS FFT 131.1.0 (BSD-3-Clause)
-components/lbmcrn/          standalone LBMCRN inference component
+components/lbmcrn/          standalone LBMCRN inference component (with Kconfig & idf_component.yml)
 ```
 
-`firmware/CMakeLists.txt` adds `components/` through `EXTRA_COMPONENT_DIRS`;
-the board-specific `usb_device_uac` component remains under
-`firmware/components/`.
+`firmware/main/idf_component.yml` consumes `components/lbmcrn` via the ESP-IDF
+Component Manager (`override_path: "../../../../components/lbmcrn"`) and pins
+`espressif/tinyusb` (`0.19.0~3`). `components/lbmcrn/idf_component.yml`
+transitively resolves `esp-dl`, `kissfft`, and the pinned ESP-DL registry
+dependencies (`espressif/dl_fft`, `espressif/esp_new_jpeg`,
+`espressif/cmake_utilities`). The board-specific `usb_device_uac` component
+remains under `firmware/components/`.
 
 The unit tests for the host tool live at
 [`tests/test_xiao_xvf3800_uac_device.py`](../../tests/test_xiao_xvf3800_uac_device.py).
@@ -86,27 +90,46 @@ The unit tests for the host tool live at
 ## Build
 
 Use ESP-IDF 5.5.x (the accepted build used 5.5.5). Source `export.sh`, then run
-from the repository root:
+standard ESP-IDF commands from `examples/xiao_xvf3800_uac/firmware`:
 
 ```sh
+cd examples/xiao_xvf3800_uac/firmware
+idf.py set-target esp32s3
+idf.py build
+```
+
+This produces `examples/xiao_xvf3800_uac/firmware/build/lbmcrn_xvf16_uac.bin`
+with the frozen `xvf16-uac-r5` recipe out of the box (no extra `-D` flags
+needed).
+
+A thin wrapper script is also available from the repository root (defaults to
+`examples/xiao_xvf3800_uac/build`, overridable via `LBMCRN_BUILD_DIR`):
+
+```sh
+bash examples/xiao_xvf3800_uac/build.sh set-target esp32s3
 bash examples/xiao_xvf3800_uac/build.sh build
 ```
 
-The default build directory is `examples/xiao_xvf3800_uac/build` (ignored by
-git). Set `LBMCRN_BUILD_DIR` to use another directory:
+### Kconfig menus
 
-```sh
-LBMCRN_BUILD_DIR=/tmp/lbmcrn-xiao-build bash examples/xiao_xvf3800_uac/build.sh build
-```
+Project and component options can be inspected or adjusted via
+`idf.py menuconfig`:
 
-ESP-DL 3.3.14 is vendored under `components/esp-dl/` at the repository root
-because the r5 build uses kernel and RAM-placement switches on top of the
-upstream package. The other third-party components are pinned in
-`firmware/main/idf_component.yml`. On the first build the ESP-IDF component
-manager downloads TinyUSB 0.19.0~3, dl_fft 0.8.0, esp_new_jpeg 1.0.2 and
-cmake_utilities 1.4.1 into `firmware/managed_components/`; that directory is
-generated and not tracked. KISS FFT is vendored under `components/kissfft/`,
-and the patched `usb_device_uac` remains under `firmware/components/`.
+- **LBMCRN Audio Denoiser** (`components/lbmcrn/Kconfig`): GRU memory placement
+  profile (`all_psram` default), r5 kernel optimizations, diagnostic build mode,
+  and analysis window source.
+- **LBMCRN XIAO XVF3800 UAC Configuration** (`firmware/main/Kconfig.projbuild`):
+  XIAO ESP32-S3 I2S GPIOs (BCLK=8, WS=7, DIN=43), XVF3800 control I2C GPIOs
+  (SDA=5, SCL=6, address `0x2c`), and model partition label (`models`).
+- **USB Device UAC Configuration** (`firmware/components/usb_device_uac/Kconfig`):
+  USB VID/PID, descriptor strings, 16 kHz mono mic rate, and TinyUSB/UAC task
+  priorities and core affinity.
+
+On the first build the ESP-IDF Component Manager materializes `espressif/tinyusb`
+(`0.19.0~3`), `espressif/dl_fft` (`0.8.0`), `espressif/esp_new_jpeg` (`1.0.2`),
+and `espressif/cmake_utilities` (`1.4.1`) into `firmware/managed_components/`;
+generated `managed_components/`, `sdkconfig`, `sdkconfig.old`,
+`dependencies.lock`, and `build/` are ignored by git.
 
 The build writes the application to `build/lbmcrn_xvf16_uac.bin`. The earlier
 inline-engine r5 image was 1,130,112 bytes with SHA-256

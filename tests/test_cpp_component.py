@@ -569,6 +569,54 @@ class TestCppComponentContract(unittest.TestCase):
         defaults = bench_defaults.read_text(encoding="utf-8")
         self.assertIn('CONFIG_IDF_TARGET="esp32s3"', defaults)
 
+    def test_xiao_uac_example_idf_standardization(self) -> None:
+        xiao_fw = ROOT / "examples" / "xiao_xvf3800_uac" / "firmware"
+        xiao_manifest = xiao_fw / "main" / "idf_component.yml"
+        xiao_cmake = xiao_fw / "CMakeLists.txt"
+        xiao_kconfig = xiao_fw / "main" / "Kconfig.projbuild"
+        xiao_defaults = xiao_fw / "sdkconfig.defaults"
+
+        self.assertTrue(xiao_manifest.is_file(), "xiao_uac main/idf_component.yml missing")
+        manifest = xiao_manifest.read_text(encoding="utf-8")
+        self.assertIn('idf: ">=5.5,<6.0"', manifest)
+        self.assertIn("lbmcrn:", manifest)
+        self.assertIn('override_path: "../../../../components/lbmcrn"', manifest)
+        self.assertIn('espressif/tinyusb: "0.19.0~3"', manifest)
+        for transitive_dep in (
+            "espressif/dl_fft",
+            "espressif/esp_new_jpeg",
+            "espressif/cmake_utilities",
+        ):
+            self.assertNotIn(transitive_dep, manifest)
+
+        self.assertTrue(xiao_cmake.is_file(), "xiao_uac firmware/CMakeLists.txt missing")
+        cmake = xiao_cmake.read_text(encoding="utf-8")
+        self.assertIn('set(PROJECT_VER "xvf16-uac-r5")', cmake)
+        self.assertIn("project(lbmcrn_xvf16_uac)", cmake)
+        self.assertNotIn("EXTRA_COMPONENT_DIRS", cmake)
+        self.assertNotIn("CAP2_", cmake)
+
+        self.assertTrue(xiao_kconfig.is_file(), "xiao_uac main/Kconfig.projbuild missing")
+        kconfig = xiao_kconfig.read_text(encoding="utf-8")
+        self.assertIn('menu "LBMCRN XIAO XVF3800 UAC Configuration"', kconfig)
+        for symbol in (
+            "config LBMCRN_XIAO_I2S_BCLK_GPIO",
+            "config LBMCRN_XIAO_I2S_WS_GPIO",
+            "config LBMCRN_XIAO_I2S_DIN_GPIO",
+            "config LBMCRN_XIAO_I2C_SDA_GPIO",
+            "config LBMCRN_XIAO_I2C_SCL_GPIO",
+            "config LBMCRN_XIAO_I2C_ADDR",
+            "config LBMCRN_XIAO_MODEL_PARTITION",
+        ):
+            self.assertIn(symbol, kconfig)
+
+        self.assertTrue(xiao_defaults.is_file(), "xiao_uac firmware/sdkconfig.defaults missing")
+        defaults = xiao_defaults.read_text(encoding="utf-8")
+        self.assertIn('CONFIG_IDF_TARGET="esp32s3"', defaults)
+        self.assertIn("CONFIG_SPIRAM_MODE_OCT=y", defaults)
+        self.assertIn("CONFIG_UAC_SAMPLE_RATE=16000", defaults)
+        self.assertIn('CONFIG_UAC_TUSB_PRODUCT="LBMCRN XVF3800 CH0"', defaults)
+
     def _compile_and_run(self, extra_flags: list[str], defines: list[str], exe_name: str) -> str:
         with tempfile.TemporaryDirectory() as td:
             tdp = Path(td)
