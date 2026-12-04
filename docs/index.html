@@ -16,6 +16,9 @@
   <meta name="twitter:title" content="LBMCRN — Real-Time 16 kHz Neural Noise Suppression for ESP32-S3">
   <meta name="twitter:description" content="29,220-parameter causal speech enhancement model: 133,680 B INT16 ESP-DL, 9.072 ms p50 per 16 ms hop on ESP32-S3, MIT licensed PyTorch + ESP-IDF component.">
   <meta name="twitter:image" content="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/overview.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -105,202 +108,710 @@
   <style>
     :root {
       color-scheme: light;
-      --bg: #f4f7fa;
+      --hero-bg-0: #091119;
+      --hero-bg-1: #0f1f2d;
+      --hero-border: rgba(148, 163, 184, 0.16);
+      --hero-glass: rgba(15, 31, 45, 0.62);
+      --hero-ink: #f8fafc;
+      --hero-muted: #94a3b8;
+
+      --bg: #f8fafc;
       --surface: #ffffff;
-      --surface-alt: #e7eef3;
-      --ink: #14283a;
-      --heading: #102d42;
-      --muted: #506375;
-      --border: #d9e3ec;
-      --accent: #0f766e;
-      --accent-dark: #16384b;
-      --accent-soft: #e2f3ed;
-      --warn-bg: #fff8eb;
-      --warn-border: #e7c98a;
-      --code-bg: #0f2230;
-      --code-ink: #e8f1f8;
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "DejaVu Sans", Arial, sans-serif;
+      --surface-subtle: #f1f5f9;
+      --ink: #0f172a;
+      --ink-secondary: #334155;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+
+      --teal: #0d9488;
+      --teal-dark: #0f766e;
+      --teal-bright: #14b8a6;
+      --teal-mint: #5eead4;
+      --teal-soft: #f0fdfa;
+      --teal-soft-border: #99f6e4;
+
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --rose: #dc2626;
+      --rose-soft: #fef2f2;
+
+      --slate-deep: #102d42;
+      --code-bg: #0c1622;
+      --code-header: #111f2e;
+      --code-border: rgba(148, 163, 184, 0.18);
+      --code-ink: #e2e8f0;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+      --shadow-lg: 0 14px 36px rgba(15, 23, 42, 0.10);
+
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     }
-    * { box-sizing: border-box; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
+      font-family: var(--font-sans);
       color: var(--ink);
       background: var(--bg);
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow-x: clip;
     }
-    a { color: var(--accent); text-decoration: none; }
+    a { color: var(--teal-dark); text-decoration: none; }
     a:hover { text-decoration: underline; }
+    img { max-width: 100%; height: auto; }
+
     .container {
-      max-width: 1120px;
+      width: 100%;
+      max-width: 1160px;
       margin: 0 auto;
       padding: 0 24px;
     }
+
+    /* Sticky Frosted-Glass Topbar */
     header.topbar {
-      background: var(--accent-dark);
-      color: #fff;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(9, 17, 25, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--hero-border);
     }
     .topbar-inner {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 14px 24px;
-      max-width: 1120px;
+      gap: 16px;
+      min-height: 62px;
+      max-width: 1160px;
       margin: 0 auto;
+      padding: 10px 24px;
     }
     .brand {
-      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #ffffff;
+      font-weight: 800;
       font-size: 16px;
       letter-spacing: -0.02em;
-      color: #fff;
+      white-space: nowrap;
     }
-    .brand span {
-      font-weight: 400;
-      opacity: 0.78;
-      margin-left: 8px;
-      font-size: 13px;
+    .brand:hover { text-decoration: none; opacity: 0.94; }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(20, 184, 166, 0.24), rgba(13, 148, 136, 0.08));
+      border: 1px solid rgba(94, 234, 212, 0.34);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .version-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--teal-mint);
+      background: rgba(20, 184, 166, 0.14);
+      border: 1px solid rgba(94, 234, 212, 0.28);
+      padding: 2px 7px;
+      border-radius: 999px;
+      letter-spacing: 0.01em;
     }
     nav.topnav {
       display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-      font-size: 13px;
+      align-items: center;
+      gap: 22px;
+      font-size: 13.5px;
     }
     nav.topnav a {
-      color: #dce9f2;
+      color: #cbd5e1;
       font-weight: 500;
+      transition: color 0.15s ease;
+      white-space: nowrap;
     }
-    nav.topnav a:hover { color: #fff; text-decoration: none; }
-    .hero {
-      padding: 48px 0 32px;
+    nav.topnav a:hover {
+      color: #ffffff;
+      text-decoration: none;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .nav-btn-ghost {
+      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .nav-btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.11);
+      color: #ffffff;
+      text-decoration: none;
+    }
+    .nav-btn-teal {
+      color: #042f2e;
+      background: var(--teal-mint);
+      border: 1px solid var(--teal-mint);
+    }
+    .nav-btn-teal:hover {
+      background: #99f6e4;
+      text-decoration: none;
+    }
+
+    /* Dramatic Obsidian-Slate Hero */
+    .hero-band {
+      position: relative;
+      background:
+        radial-gradient(ellipse 75% 65% at 72% 18%, rgba(20, 184, 166, 0.16), transparent 65%),
+        radial-gradient(ellipse 55% 50% at 15% 85%, rgba(217, 119, 6, 0.09), transparent 60%),
+        linear-gradient(180deg, var(--hero-bg-0) 0%, var(--hero-bg-1) 100%);
+      color: var(--hero-ink);
+      overflow: hidden;
+      border-bottom: 1px solid var(--hero-border);
+    }
+    .hero-motif {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.42;
+      overflow: hidden;
+    }
+    .hero-motif svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .hero-inner {
+      position: relative;
+      z-index: 1;
+      padding: 64px 0 56px;
     }
     .eyebrow {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
       font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--accent);
-      background: var(--accent-soft);
-      padding: 4px 10px;
+      font-weight: 500;
+      color: var(--teal-mint);
+      background: rgba(20, 184, 166, 0.11);
+      border: 1px solid rgba(94, 234, 212, 0.25);
+      padding: 5px 12px;
       border-radius: 999px;
-      margin-bottom: 14px;
+      margin-bottom: 22px;
     }
-    h1 {
-      font-size: clamp(30px, 4.4vw, 44px);
-      line-height: 1.12;
-      letter-spacing: -0.03em;
-      color: var(--heading);
-      margin: 0 0 14px;
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--teal-bright);
+      box-shadow: 0 0 10px rgba(20, 184, 166, 0.9);
+      flex-shrink: 0;
     }
-    .lead {
-      font-size: 17px;
-      color: var(--muted);
-      max-width: 780px;
-      margin: 0 0 24px;
+    .hero-title {
+      font-size: clamp(32px, 4.7vw, 54px);
+      font-weight: 800;
+      line-height: 1.07;
+      letter-spacing: -0.035em;
+      color: #ffffff;
+      max-width: 880px;
+      margin: 0 0 18px;
+    }
+    .hero-title .accent-word {
+      background: linear-gradient(120deg, #5eead4 0%, #2dd4bf 55%, #fcd34d 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-lead {
+      font-size: clamp(15.5px, 1.8vw, 18px);
+      line-height: 1.62;
+      color: #cbd5e1;
+      max-width: 760px;
+      margin: 0 0 28px;
+    }
+    .hero-lead code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      color: var(--teal-mint);
+      background: rgba(94, 234, 212, 0.1);
+      border: 1px solid rgba(94, 234, 212, 0.2);
+      padding: 1px 6px;
+      border-radius: 5px;
     }
     .cta-row {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 12px;
-      margin-bottom: 30px;
+      margin-bottom: 40px;
     }
     .btn {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 18px;
-      border-radius: 8px;
+      padding: 11px 18px;
+      border-radius: 10px;
       font-size: 14px;
       font-weight: 600;
       border: 1px solid transparent;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      cursor: pointer;
     }
-    .btn-primary {
-      background: var(--accent-dark);
-      color: #fff;
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-primary-hero {
+      background: var(--teal-bright);
+      color: #042f2e;
+      box-shadow: 0 6px 20px rgba(20, 184, 166, 0.28);
     }
-    .btn-primary:hover { background: #1e4b63; text-decoration: none; }
-    .btn-accent {
-      background: var(--accent);
-      color: #fff;
+    .btn-primary-hero:hover {
+      background: #2dd4bf;
     }
-    .btn-accent:hover { background: #0c5f58; text-decoration: none; }
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--heading);
-      border-color: var(--border);
+    .btn-outline-hero {
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+      border-color: rgba(148, 163, 184, 0.26);
     }
-    .btn-secondary:hover { background: var(--surface-alt); text-decoration: none; }
-    .metrics {
+    .btn-outline-hero:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(226, 232, 240, 0.42);
+    }
+    .btn-subtle-hero {
+      background: transparent;
+      color: #cbd5e1;
+      border-color: rgba(148, 163, 184, 0.2);
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+    .btn-subtle-hero:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+    }
+
+    /* 6-Column Frosted Glass Spec Strip */
+    .spec-strip {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
     }
-    .metric-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px 18px;
+    .spec-tile {
+      background: var(--hero-glass);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: var(--radius-md);
+      padding: 16px 16px 15px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: border-color 0.15s ease, background 0.15s ease;
     }
-    .metric-value {
-      font-size: 22px;
-      font-weight: 700;
-      color: var(--heading);
+    .spec-tile:hover {
+      border-color: rgba(94, 234, 212, 0.4);
+      background: rgba(15, 31, 45, 0.82);
+    }
+    .spec-value {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: #ffffff;
       font-variant-numeric: tabular-nums;
       line-height: 1.2;
     }
-    .metric-label {
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 4px;
+    .spec-tile.highlight-tile .spec-value {
+      color: var(--teal-mint);
     }
-    section {
-      padding: 28px 0;
+    .spec-label {
+      font-size: 11.5px;
+      color: #94a3b8;
+      margin-top: 5px;
+      line-height: 1.35;
+    }
+
+    /* Main Editorial Body */
+    main {
+      background: var(--bg);
+    }
+    section.band {
+      padding: 56px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    section.band.surface-band {
+      background: var(--surface);
+    }
+    section.band:last-of-type {
+      border-bottom: 0;
+    }
+    .section-kicker {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--teal-dark);
+      margin-bottom: 8px;
     }
     h2 {
-      font-size: 24px;
-      letter-spacing: -0.02em;
-      color: var(--heading);
-      margin: 0 0 10px;
+      font-size: clamp(24px, 3vw, 31px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.18;
+      color: var(--ink);
+      margin: 0 0 12px;
     }
     h3 {
-      font-size: 17px;
-      color: var(--heading);
-      margin: 22px 0 8px;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin: 28px 0 10px;
     }
     p.section-intro {
       color: var(--muted);
-      margin: 0 0 18px;
+      font-size: 15.5px;
+      line-height: 1.65;
       max-width: 820px;
+      margin: 0 0 24px;
     }
-    figure {
-      margin: 18px 0 22px;
+
+    /* Inline code in body */
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+    }
+    p code, li code, td code, figcaption code {
+      background: #eef2f6;
+      border: 1px solid #e2e8f0;
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: var(--slate-deep);
+    }
+
+    /* 4-Card Bento Highlights */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .bento-card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
     }
-    figure img {
+    .bento-card:hover {
+      border-color: var(--teal-soft-border);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-2px);
+    }
+    .bento-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--teal-soft);
+      border: 1px solid var(--teal-soft-border);
+      color: var(--teal-dark);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bento-icon.amber {
+      background: var(--amber-soft);
+      border-color: var(--amber-border);
+      color: var(--amber);
+    }
+    .bento-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.015em;
+      margin: 2px 0 0;
+      line-height: 1.3;
+    }
+    .bento-desc {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin: 0;
+    }
+    .bento-meta {
+      margin-top: auto;
+      padding-top: 8px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--teal-dark);
+      font-weight: 600;
+    }
+
+    /* Gallery Plates with Click-to-Zoom Lightbox */
+    figure.gallery-plate {
+      margin: 22px 0 26px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    figure.gallery-plate:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-md);
+    }
+    .plate-frame {
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      border: 1px solid #eef2f6;
+      cursor: zoom-in;
+    }
+    .plate-frame.dark-plate {
+      background: #122b3a;
+      border-color: rgba(16, 45, 66, 0.25);
+    }
+    .plate-frame img {
       display: block;
       width: 100%;
       height: auto;
-      border-radius: 6px;
+      transition: transform 0.25s ease;
+    }
+    .plate-frame:hover img {
+      transform: scale(1.008);
+    }
+    .zoom-badge {
+      position: absolute;
+      right: 12px;
+      top: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #ffffff;
+      background: rgba(9, 17, 25, 0.78);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      opacity: 0;
+      transition: opacity 0.16s ease, background 0.15s ease;
+      pointer-events: none;
+    }
+    .plate-frame:hover .zoom-badge {
+      opacity: 1;
+      background: rgba(13, 148, 136, 0.92);
+    }
+    .caption-zoom-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--teal-dark);
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     figcaption {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
       font-size: 13px;
       color: var(--muted);
-      margin-top: 10px;
+      margin-top: 12px;
+      padding: 0 2px;
     }
+
+    /* Real-Time Budget Visualizer */
+    .budget-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px 26px;
+      margin: 22px 0 26px;
+      box-shadow: var(--shadow-sm);
+    }
+    .budget-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .budget-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0;
+    }
+    .budget-subtitle {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+    .budget-chart {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .budget-row {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr) 155px;
+      align-items: center;
+      gap: 16px;
+    }
+    .budget-model {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+    .budget-model-sub {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .budget-track {
+      position: relative;
+      height: 30px;
+      background: #f1f5f9;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      overflow: visible;
+    }
+    .deadline-line {
+      position: absolute;
+      left: 40%;
+      top: -6px;
+      bottom: -6px;
+      width: 0;
+      border-left: 2px dashed var(--amber);
+      z-index: 3;
+      pointer-events: none;
+    }
+    .budget-bar {
+      position: relative;
+      height: 100%;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      padding-left: 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #ffffff;
+      z-index: 2;
+      white-space: nowrap;
+    }
+    .bar-lbmcrn {
+      background: linear-gradient(90deg, #0f766e 0%, #14b8a6 100%);
+      box-shadow: 0 2px 10px rgba(13, 148, 136, 0.25);
+    }
+    .bar-nsnet3 {
+      background: linear-gradient(90deg, #334155 0%, #475569 100%);
+    }
+    .bar-nsnet2 {
+      background: linear-gradient(90deg, #64748b 0%, #94a3b8 100%);
+    }
+    .bar-gtcrn {
+      background: linear-gradient(90deg, #d97706 0%, #dc2626 100%);
+      box-shadow: 0 2px 10px rgba(220, 38, 38, 0.2);
+    }
+    .budget-stat {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.3;
+    }
+    .budget-stat .stat-sub {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .budget-stat .stat-over {
+      color: var(--rose);
+    }
+    .budget-stat .stat-ok {
+      color: var(--teal-dark);
+    }
+    .budget-axis {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr) 155px;
+      gap: 16px;
+      margin-top: 6px;
+      padding-top: 8px;
+      border-top: 1px solid #eef2f6;
+    }
+    .budget-axis-track {
+      position: relative;
+      height: 20px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .axis-tick {
+      position: absolute;
+      top: 0;
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+    .axis-tick.start { left: 0%; transform: none; }
+    .axis-tick.deadline {
+      left: 40%;
+      color: var(--amber);
+      font-weight: 700;
+    }
+    .axis-tick.mid { left: 75%; }
+    .axis-tick.end { left: 100%; transform: translateX(-100%); }
+
+    /* Responsive Tables */
     .table-wrap {
+      width: 100%;
+      max-width: 100%;
       overflow-x: auto;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      margin: 14px 0 16px;
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      margin: 16px 0 20px;
     }
     table {
       width: 100%;
@@ -309,447 +820,1262 @@
       font-variant-numeric: tabular-nums;
     }
     th, td {
-      padding: 13px 14px;
+      padding: 13px 16px;
       text-align: right;
-      border-bottom: 1px solid #e6edf3;
+      border-bottom: 1px solid #eef2f6;
     }
     thead th {
-      background: var(--accent-dark);
-      color: #fff;
+      background: var(--slate-deep);
+      color: #f8fafc;
       font-size: 12px;
       font-weight: 600;
+      letter-spacing: 0.02em;
       white-space: nowrap;
     }
     th:first-child, td:first-child { text-align: left; }
+    tbody tr { transition: background 0.12s ease; }
+    tbody tr:hover { background: #f8fafc; }
     tbody tr:last-child td { border-bottom: 0; }
-    tbody tr.highlight { background: var(--accent-soft); font-weight: 600; }
-    .text-table th, .text-table td { text-align: left; vertical-align: top; }
-    .note {
-      background: var(--surface-alt);
-      border-left: 4px solid var(--accent-dark);
-      border-radius: 0 8px 8px 0;
-      padding: 13px 16px;
+    tbody tr.highlight {
+      background: var(--teal-soft);
+      font-weight: 600;
+    }
+    tbody tr.highlight:hover {
+      background: #e6fbf6;
+    }
+    .row-badge {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--teal-dark);
+      background: #ccfbf1;
+      border: 1px solid var(--teal-soft-border);
+      vertical-align: middle;
+    }
+    .text-table th, .text-table td {
+      text-align: left;
+      vertical-align: top;
+    }
+
+    /* Scope & Limitations Callout */
+    .callout {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      border-left: 4px solid var(--amber);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
       font-size: 13.5px;
-      color: var(--ink);
-      margin: 14px 0;
+      line-height: 1.62;
+      color: #451a03;
+      margin: 18px 0;
     }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 18px;
+    .callout-icon {
+      flex-shrink: 0;
+      color: var(--amber);
+      margin-top: 2px;
     }
-    .card {
+    .callout code {
+      background: rgba(217, 119, 6, 0.12);
+      border-color: rgba(217, 119, 6, 0.25);
+      color: #78350f;
+    }
+
+    .telemetry-note {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-left: 4px solid var(--teal);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      font-size: 14px;
+      color: var(--ink-secondary);
+      line-height: 1.65;
+      margin: 18px 0 28px;
+    }
+
+    /* Interactive Tabbed Quick Start */
+    .tabs-shell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
       padding: 20px;
+      box-shadow: var(--shadow-sm);
     }
-    pre {
-      background: var(--code-bg);
-      color: var(--code-ink);
-      padding: 14px 16px;
+    .tablist {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      padding: 5px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+      max-width: 100%;
+    }
+    .tab-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 8px 15px;
       border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .tab-btn:hover {
+      color: var(--ink);
+    }
+    .tab-btn[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .tab-desc {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0 0 12px;
+    }
+
+    /* Terminal Code Block */
+    .code-block {
+      background: var(--code-bg);
+      border: 1px solid var(--code-border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      margin: 0;
+    }
+    .code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+      background: var(--code-header);
+      border-bottom: 1px solid var(--code-border);
+    }
+    .code-lang {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #94a3b8;
+      font-weight: 500;
+    }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .copy-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+    .copy-btn.copied {
+      background: rgba(20, 184, 166, 0.2);
+      border-color: rgba(94, 234, 212, 0.5);
+      color: var(--teal-mint);
+    }
+    .code-block pre {
+      margin: 0;
+      padding: 16px 18px;
       overflow-x: auto;
+      font-family: var(--font-mono);
       font-size: 13px;
-      line-height: 1.5;
-      margin: 10px 0 14px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      line-height: 1.6;
+      color: var(--code-ink);
     }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      font-size: 0.92em;
-    }
-    p code, li code, td code {
-      background: #e9f0f5;
-      padding: 1px 5px;
-      border-radius: 4px;
-      color: var(--heading);
+    .tok-com { color: #64748b; font-style: italic; }
+    .tok-kw { color: #5eead4; }
+    .tok-str { color: #fcd34d; }
+    .tok-fn { color: #7dd3fc; }
+    .tok-key { color: #93c5fd; }
+
+    /* FAQ Accordion */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 32px;
     }
     details.faq-item {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 18px;
-      margin-bottom: 10px;
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.15s ease;
+    }
+    details.faq-item[open] {
+      border-color: var(--teal-soft-border);
     }
     details.faq-item summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      font-size: 15px;
       font-weight: 600;
-      color: var(--heading);
+      color: var(--ink);
       cursor: pointer;
       list-style: none;
     }
     details.faq-item summary::-webkit-details-marker { display: none; }
-    details.faq-item summary::before {
-      content: "+ ";
-      color: var(--accent);
-      font-weight: 700;
-      margin-right: 4px;
+    .faq-chevron {
+      width: 20px;
+      height: 20px;
+      color: var(--teal-dark);
+      flex-shrink: 0;
+      transition: transform 0.2s ease;
     }
-    details.faq-item[open] summary::before { content: "− "; }
-    details.faq-item p {
-      margin: 10px 0 2px;
+    details.faq-item[open] .faq-chevron {
+      transform: rotate(45deg);
+    }
+    .faq-body {
+      padding: 0 20px 18px;
       color: var(--muted);
       font-size: 14.5px;
+      line-height: 1.65;
     }
-    footer {
-      margin-top: 32px;
-      padding: 26px 0 40px;
-      border-top: 1px solid var(--border);
-      font-size: 13px;
-      color: var(--muted);
+    .faq-body p { margin: 0; }
+
+    /* Cite Card */
+    .cite-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .cite-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .cite-header h3 { margin: 0; }
+    .cite-link {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--teal-dark);
+    }
+
+    /* Footer */
+    footer.site-footer {
+      background: #0b1520;
+      color: #94a3b8;
+      border-top: 1px solid var(--hero-border);
+      padding: 40px 0 48px;
+      font-size: 13.5px;
+    }
+    .footer-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding-bottom: 22px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      margin-bottom: 20px;
     }
     .footer-links {
       display: flex;
       flex-wrap: wrap;
-      gap: 18px;
-      margin-bottom: 10px;
+      gap: 10px 20px;
+    }
+    .footer-links a {
+      color: #cbd5e1;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+    .footer-links a:hover {
+      color: var(--teal-mint);
+      text-decoration: none;
+    }
+    .footer-legal {
+      font-size: 12.5px;
+      color: #64748b;
+      line-height: 1.6;
+    }
+    .footer-legal code {
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      color: #cbd5e1;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* Lightbox Modal */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(9, 17, 25, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-dialog {
+      position: relative;
+      max-width: min(1240px, 95vw);
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .lightbox-img {
+      max-width: 100%;
+      max-height: 82vh;
+      border-radius: 12px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      background: #ffffff;
+    }
+    .lightbox-caption {
+      color: #e2e8f0;
+      font-size: 13.5px;
+      text-align: center;
+      max-width: 780px;
+    }
+    .lightbox-close {
+      position: fixed;
+      top: 18px;
+      right: 20px;
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(15, 23, 42, 0.85);
+      color: #ffffff;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .lightbox-close:hover {
+      background: rgba(20, 184, 166, 0.9);
+      color: #042f2e;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1024px) {
+      .spec-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .budget-row, .budget-axis { grid-template-columns: 185px minmax(0, 1fr) 135px; }
+    }
+    @media (max-width: 768px) {
+      .topbar-inner { padding: 10px 16px; gap: 10px; }
+      nav.topnav { display: none; }
+      .container { padding: 0 16px; }
+      .hero-inner { padding: 42px 0 38px; }
+      .eyebrow { border-radius: 12px; font-size: 11px; padding: 6px 12px; }
+      .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .spec-tile { padding: 13px 14px; }
+      .spec-value { font-size: 18px; }
+      .bento-grid { grid-template-columns: 1fr; }
+      section.band { padding: 40px 0; }
+      .budget-card { padding: 18px 16px; }
+      .budget-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      .budget-stat {
+        text-align: left;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: baseline;
+      }
+      .budget-axis { grid-template-columns: 1fr; }
+      .budget-axis-spacer { display: none; }
+      .nav-btn-release { display: none; }
+      .tabs-shell { padding: 14px; }
+      .tab-btn { font-size: 12.5px; padding: 7px 11px; }
     }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand">LBMCRN <span>v1.0 · MIT License</span></div>
+      <a class="brand" href="#">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="2.2" stroke-linecap="round">
+            <line x1="3" y1="12" x2="3" y2="12"/>
+            <line x1="7" y1="8" x2="7" y2="16"/>
+            <line x1="12" y1="4" x2="12" y2="20"/>
+            <line x1="17" y1="7" x2="17" y2="17"/>
+            <line x1="21" y1="10" x2="21" y2="14"/>
+          </svg>
+        </span>
+        LBMCRN
+        <span class="version-pill">v1.0.0</span>
+      </a>
       <nav class="topnav" aria-label="Primary">
         <a href="#architecture">Architecture</a>
         <a href="#quality">Quality</a>
         <a href="#esp32-s3">ESP32-S3</a>
         <a href="#quickstart">Quick Start</a>
         <a href="#faq">FAQ</a>
-        <a href="./quality.html">Interactive Table</a>
-        <a href="./llms.txt">llms.txt</a>
-        <a href="https://github.com/rayheto/LBMCRN">GitHub</a>
       </nav>
+      <div class="topbar-actions">
+        <a class="nav-btn nav-btn-ghost nav-btn-release" href="https://github.com/rayheto/LBMCRN/releases/tag/v1.0.0">Release v1.0.0</a>
+        <a class="nav-btn nav-btn-teal" href="https://github.com/rayheto/LBMCRN">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.03 11.03 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          GitHub
+        </a>
+      </div>
     </div>
   </header>
 
-  <main class="container">
-    <section class="hero">
-      <div class="eyebrow">16 kHz Causal Neural Noise Suppression · PyTorch &amp; ESP-IDF</div>
-      <h1>LBMCRN</h1>
-      <p class="lead">
-        A 29,220-parameter strictly causal neural speech enhancement and audio denoising model for mono 16 kHz audio.
+  <section class="hero-band">
+    <div class="hero-motif" aria-hidden="true">
+      <svg viewBox="0 0 1440 560" preserveAspectRatio="xMidYMid slice" fill="none">
+        <defs>
+          <pattern id="stft-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+            <path d="M 48 0 L 0 0 0 48" stroke="rgba(148,163,184,0.12)" stroke-width="1"/>
+          </pattern>
+          <linearGradient id="wave-grad" x1="0" y1="0" x2="1440" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#14b8a6" stop-opacity="0"/>
+            <stop offset="35%" stop-color="#14b8a6" stop-opacity="0.55"/>
+            <stop offset="70%" stop-color="#5eead4" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="#d97706" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <rect width="1440" height="560" fill="url(#stft-grid)"/>
+        <path d="M0 320 C160 260, 260 390, 420 310 C580 230, 680 370, 840 270 C1000 170, 1140 340, 1300 250 C1360 218, 1410 240, 1440 260" stroke="url(#wave-grad)" stroke-width="2"/>
+        <path d="M0 355 C190 295, 300 410, 470 335 C630 265, 730 395, 900 300 C1060 210, 1190 365, 1340 285 C1390 260, 1420 275, 1440 290" stroke="url(#wave-grad)" stroke-width="1.2" stroke-opacity="0.55"/>
+        <g stroke="rgba(94,234,212,0.22)" stroke-width="2" stroke-linecap="round">
+          <line x1="1060" y1="115" x2="1060" y2="145"/>
+          <line x1="1076" y1="95" x2="1076" y2="165"/>
+          <line x1="1092" y1="78" x2="1092" y2="182"/>
+          <line x1="1108" y1="102" x2="1108" y2="158"/>
+          <line x1="1124" y1="64" x2="1124" y2="196"/>
+          <line x1="1140" y1="88" x2="1140" y2="172"/>
+          <line x1="1156" y1="110" x2="1156" y2="150"/>
+          <line x1="1172" y1="74" x2="1172" y2="186"/>
+          <line x1="1188" y1="92" x2="1188" y2="168"/>
+          <line x1="1204" y1="116" x2="1204" y2="144"/>
+          <line x1="1220" y1="84" x2="1220" y2="176"/>
+          <line x1="1236" y1="104" x2="1236" y2="156"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="container hero-inner">
+      <div class="eyebrow">
+        <span class="eyebrow-dot" aria-hidden="true"></span>
+        MIT Open Source · v1.0.0 · 16 kHz Causal Speech Enhancement
+      </div>
+      <h1 class="hero-title">
+        29.2K-parameter causal speech enhancement for <span class="accent-word">CPU &amp; ESP32-S3</span>.
+      </h1>
+      <p class="hero-lead">
+        LBMCRN is a 29,220-parameter strictly causal neural noise suppression and audio denoising model for mono 16 kHz audio.
         Ships with MIT-licensed PyTorch training, bounded-memory Python streaming (<code>O(1)</code> state),
         and a standalone C++17 ESP-IDF component running in real time on Seeed Studio XIAO ESP32-S3.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/rayheto/LBMCRN">View on GitHub</a>
-        <a class="btn btn-accent" href="./quality.html">Interactive Quality Table</a>
-        <a class="btn btn-secondary" href="https://github.com/rayheto/LBMCRN/blob/main/components/lbmcrn/README.md">ESP-IDF Component</a>
-        <a class="btn btn-secondary" href="./llms.txt">llms.txt</a>
+        <a class="btn btn-primary-hero" href="https://github.com/rayheto/LBMCRN">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.03 11.03 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          View on GitHub
+        </a>
+        <a class="btn btn-outline-hero" href="./quality.html">Interactive Quality Table &rarr;</a>
+        <a class="btn btn-outline-hero" href="https://github.com/rayheto/LBMCRN/releases/tag/v1.0.0">Release v1.0.0</a>
+        <a class="btn btn-subtle-hero" href="./llms.txt">llms.txt</a>
       </div>
-      <div class="metrics" aria-label="Key verified specifications">
-        <div class="metric-card">
-          <div class="metric-value">29,220</div>
-          <div class="metric-label">Pure backbone parameters</div>
+
+      <div class="spec-strip" aria-label="Key verified specifications">
+        <div class="spec-tile">
+          <div class="spec-value">29,220</div>
+          <div class="spec-label">Pure backbone parameters</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-value">133.7 KB</div>
-          <div class="metric-label">INT16 ESP-DL (133,680 B)</div>
+        <div class="spec-tile">
+          <div class="spec-value">133.7 KB</div>
+          <div class="spec-label">INT16 ESP-DL (133,680 B)</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-value">9.072 ms</div>
-          <div class="metric-label">p50 per 16 ms hop (ESP32-S3)</div>
+        <div class="spec-tile highlight-tile">
+          <div class="spec-value">9.072 ms</div>
+          <div class="spec-label">p50 per 16 ms hop (ESP32&#8209;S3)</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-value">0 / 10,000</div>
-          <div class="metric-label">Frames over 16 ms deadline</div>
+        <div class="spec-tile highlight-tile">
+          <div class="spec-value">0 / 10,000</div>
+          <div class="spec-label">Frames over 16 ms deadline</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-value">0 LSB</div>
-          <div class="metric-label">Mask parity (16,512 values)</div>
+        <div class="spec-tile">
+          <div class="spec-value">0 LSB</div>
+          <div class="spec-label">Mask parity (16,512 values)</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-value">MIT</div>
-          <div class="metric-label">Open-source license</div>
+        <div class="spec-tile">
+          <div class="spec-value">MIT</div>
+          <div class="spec-label">Open-source license</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <!-- 4-Card Bento Highlights -->
+    <section class="band" aria-label="Core engineering highlights">
+      <div class="container">
+        <div class="bento-grid">
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2"/>
+                <path d="M7 12h2l2-4 2 8 2-4h2"/>
+              </svg>
+            </div>
+            <h2 class="bento-title">29.2K Pure Backbone · Zero Lookahead</h2>
+            <p class="bento-desc">
+              Causal depthwise-separable encoder–decoder with two low-rank band-mixing (<code>33 &rarr; 8 &rarr; 33</code>) + temporal GRU bottleneck blocks on a 512/256 STFT.
+            </p>
+            <div class="bento-meta">32 ms window · 16 ms hop</div>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+              </svg>
+            </div>
+            <h2 class="bento-title">O(1) 6,288-Float Streaming Parity</h2>
+            <p class="bento-desc">
+              Bounded-memory chunked Python streaming maintains exact recurrent and convolution caches with <code>&lt; 1e-5</code> max abs error vs full-file inference.
+            </p>
+            <div class="bento-meta">6,288 float32 elements</div>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon amber" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="2"/>
+                <rect x="9" y="9" width="6" height="6"/>
+                <line x1="9" y1="1" x2="9" y2="4"/>
+                <line x1="15" y1="1" x2="15" y2="4"/>
+                <line x1="9" y1="20" x2="9" y2="23"/>
+                <line x1="15" y1="20" x2="15" y2="23"/>
+                <line x1="20" y1="9" x2="23" y2="9"/>
+                <line x1="20" y1="14" x2="23" y2="14"/>
+                <line x1="1" y1="9" x2="4" y2="9"/>
+                <line x1="1" y1="14" x2="4" y2="14"/>
+              </svg>
+            </div>
+            <h2 class="bento-title">9.072 ms Real-Time + 0 B GRU SRAM</h2>
+            <p class="bento-desc">
+              Measured on XIAO ESP32-S3 at 56.82% CPU0 with 0 / 10,000 deadline overruns and <code>0 B</code> internal SRAM for GRU arrays under <code>all_psram</code>.
+            </p>
+            <div class="bento-meta">0 LSB parity · 16,512 values</div>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                <path d="M2 17l10 5 10-5"/>
+                <path d="M2 12l10 5 10-5"/>
+              </svg>
+            </div>
+            <h2 class="bento-title">ESP-IDF Component + Full Training</h2>
+            <p class="bento-desc">
+              Drop <a href="https://github.com/rayheto/LBMCRN/blob/main/components/lbmcrn/README.md"><code>components/lbmcrn</code></a> into ESP-IDF 5.5.x via Component Manager, or retrain from scratch with MIT-licensed PyTorch code.
+            </p>
+            <div class="bento-meta">PyTorch + C++17 ESP-IDF</div>
+          </article>
         </div>
       </div>
     </section>
 
-    <section id="architecture">
-      <h2>Architecture &amp; Specifications</h2>
-      <p class="section-intro">
-        LBMCRN pairs a causal depthwise-separable convolutional encoder–decoder with two recurrent bottleneck blocks.
-        Each bottleneck block applies a per-channel low-rank frequency projection (<code>33 &rarr; 8 &rarr; 33</code>)
-        followed by a temporal GRU, predicting a complex ratio mask on a causal 512/256 STFT (32 ms window / 16 ms hop, zero lookahead).
-      </p>
-      <figure>
-        <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/overview.png" alt="LBMCRN architecture overview, 29.2K parameters, mono 16 kHz">
-        <figcaption>LBMCRN v1.0 architecture overview: 29,220 parameters, causal 512/256 STFT, 6,288-float bounded streaming state.</figcaption>
-      </figure>
-      <div class="table-wrap">
-        <table class="text-table">
-          <thead>
-            <tr><th>Specification</th><th>Verified Value</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>Sample rate / channels</td><td>16 kHz, mono</td></tr>
-            <tr><td>Analysis window / hop</td><td>512 / 256 samples (32 ms / 16 ms), strictly causal</td></tr>
-            <tr><td>Parameter count</td><td>29,220 (pure backbone, frozen v1.0)</td></tr>
-            <tr><td>Streaming state footprint</td><td>6,288 <code>float32</code> elements (<code>O(1)</code> memory; <code>&lt; 1e-5</code> max abs error vs full-file)</td></tr>
-            <tr><td>Pretrained PyTorch checkpoint</td><td><code>checkpoints/lbmcrn-v1.0.pt</code> (229,032 B FP32 <code>state_dict</code>)</td></tr>
-            <tr><td>Pretrained ESP-DL package</td><td><code>checkpoints/lbmcrn-v1.0-int16.espdl</code> (133,680 B INT16, <code>all_psram</code>, <code>arithmetic_prelu</code>)</td></tr>
-          </tbody>
-        </table>
+    <!-- Architecture & Specifications -->
+    <section id="architecture" class="band surface-band">
+      <div class="container">
+        <div class="section-kicker">01 · Architecture</div>
+        <h2>Architecture &amp; Specifications</h2>
+        <p class="section-intro">
+          LBMCRN pairs a causal depthwise-separable convolutional encoder–decoder with two recurrent bottleneck blocks.
+          Each bottleneck block applies a per-channel low-rank frequency projection (<code>33 &rarr; 8 &rarr; 33</code>)
+          followed by a temporal GRU, predicting a complex ratio mask on a causal 512/256 STFT (32 ms window / 16 ms hop, zero lookahead).
+        </p>
+
+        <figure class="gallery-plate">
+          <div class="plate-frame dark-plate" data-lightbox-src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/overview.png" data-lightbox-caption="LBMCRN v1.0 architecture overview: 29,220 parameters, causal 512/256 STFT, 6,288-float bounded streaming state." role="button" tabindex="0" aria-label="Zoom architecture overview diagram">
+            <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/overview.png" alt="LBMCRN architecture overview, 29.2K parameters, mono 16 kHz">
+            <span class="zoom-badge">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              Zoom
+            </span>
+          </div>
+          <figcaption>
+            <span>LBMCRN v1.0 architecture overview: 29,220 parameters, causal 512/256 STFT, 6,288-float bounded streaming state.</span>
+            <span class="caption-zoom-hint">Click image to zoom</span>
+          </figcaption>
+        </figure>
+
+        <div class="table-wrap">
+          <table class="text-table">
+            <thead>
+              <tr><th>Specification</th><th>Verified Value</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Sample rate / channels</td><td>16 kHz, mono</td></tr>
+              <tr><td>Analysis window / hop</td><td>512 / 256 samples (32 ms / 16 ms), strictly causal</td></tr>
+              <tr><td>Parameter count</td><td>29,220 (pure backbone, frozen v1.0)</td></tr>
+              <tr><td>Streaming state footprint</td><td>6,288 <code>float32</code> elements (<code>O(1)</code> memory; <code>&lt; 1e-5</code> max abs error vs full-file)</td></tr>
+              <tr><td>Pretrained PyTorch checkpoint</td><td><code>checkpoints/lbmcrn-v1.0.pt</code> (229,032 B FP32 <code>state_dict</code>)</td></tr>
+              <tr><td>Pretrained ESP-DL package</td><td><code>checkpoints/lbmcrn-v1.0-int16.espdl</code> (133,680 B INT16, <code>all_psram</code>, <code>arithmetic_prelu</code>)</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
-    <section id="quality">
-      <h2>Measured Quality (1,792 Paired Utterances)</h2>
-      <p class="section-intro">
-        Mean scores across <strong>1,792 paired development utterances</strong> (FSD50K and DNS5 noise sources, with and without reverberation,
-        equal weight per utterance, <code>0.4 s</code> burn-in / final <code>256</code> samples excluded, PCM16 quantization).
-        Explore per-dataset, noise-category, and SNR breakdowns in the <a href="./quality.html">Interactive Quality Table</a>
-        or download <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/QUALITY_SUMMARY.json">QUALITY_SUMMARY.json</a>.
-      </p>
-      <figure>
-        <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/quality.png" alt="Paired quality comparison of LBMCRN, NSNet2, NSNet3 and GTCRN">
-        <figcaption>Paired development quality across 1,792 FSD50K + DNS5 utterances (STOI, ESTOI, WB-PESQ, SI-SDR, SI-SDRi).</figcaption>
-      </figure>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Model</th>
-              <th>STOI</th>
-              <th>ESTOI</th>
-              <th>WB-PESQ</th>
-              <th>SI-SDR (dB)</th>
-              <th>SI-SDRi (dB)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="highlight">
-              <td>LBMCRN v1.0</td>
-              <td>0.8216</td>
-              <td>0.6923</td>
-              <td>1.9751</td>
-              <td>13.21</td>
-              <td>+5.19</td>
-            </tr>
-            <tr>
-              <td>NSNet2</td>
-              <td>0.8219</td>
-              <td>0.6978</td>
-              <td>1.9978</td>
-              <td>11.05</td>
-              <td>+3.03</td>
-            </tr>
-            <tr>
-              <td>NSNet3</td>
-              <td>0.8448</td>
-              <td>0.7262</td>
-              <td>2.1640</td>
-              <td>13.72</td>
-              <td>+5.70</td>
-            </tr>
-            <tr>
-              <td>GTCRN (DNS3)</td>
-              <td>0.8436</td>
-              <td>0.7273</td>
-              <td>2.1686</td>
-              <td>13.79</td>
-              <td>+5.78</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="note">
-        <strong>Scope note:</strong> All models use identical inputs and scoring regions. LBMCRN and GTCRN use FP32 inference converted to PCM16
-        (GTCRN uses the official DNS3 checkpoint and offline STFT wrapper); NSNet2/3 use recorded device outputs. On the 420-utterance DNS5 subset
-        with raw input SNR <code>&lt; 6 dB</code>, LBMCRN scores STOI <code>0.7021</code> and SI-SDR <code>6.36 dB</code> (below NSNet2 in low-SNR intelligibility).
-        These development inputs were used during model selection; DNSMOS SIG and human listening evaluations remain pending.
+    <!-- Measured Quality -->
+    <section id="quality" class="band">
+      <div class="container">
+        <div class="section-kicker">02 · Speech Enhancement Quality</div>
+        <h2>Measured Quality (1,792 Paired Utterances)</h2>
+        <p class="section-intro">
+          Mean scores across <strong>1,792 paired development utterances</strong> (FSD50K and DNS5 noise sources, with and without reverberation,
+          equal weight per utterance, <code>0.4 s</code> burn-in / final <code>256</code> samples excluded, PCM16 quantization).
+          Explore per-dataset, noise-category, and SNR breakdowns in the <a href="./quality.html">Interactive Quality Table</a>
+          or download <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/QUALITY_SUMMARY.json">QUALITY_SUMMARY.json</a>.
+        </p>
+
+        <figure class="gallery-plate">
+          <div class="plate-frame" data-lightbox-src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/quality.png" data-lightbox-caption="Paired development quality across 1,792 FSD50K + DNS5 utterances (STOI, ESTOI, WB-PESQ, SI-SDR, SI-SDRi)." role="button" tabindex="0" aria-label="Zoom paired quality comparison chart">
+            <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/quality.png" alt="Paired quality comparison of LBMCRN, NSNet2, NSNet3 and GTCRN">
+            <span class="zoom-badge">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              Zoom
+            </span>
+          </div>
+          <figcaption>
+            <span>Paired development quality across 1,792 FSD50K + DNS5 utterances (STOI, ESTOI, WB-PESQ, SI-SDR, SI-SDRi).</span>
+            <span class="caption-zoom-hint">Click image to zoom</span>
+          </figcaption>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>STOI</th>
+                <th>ESTOI</th>
+                <th>WB-PESQ</th>
+                <th>SI-SDR (dB)</th>
+                <th>SI-SDRi (dB)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="highlight">
+                <td>LBMCRN v1.0 <span class="row-badge">MIT</span></td>
+                <td>0.8216</td>
+                <td>0.6923</td>
+                <td>1.9751</td>
+                <td>13.21</td>
+                <td>+5.19</td>
+              </tr>
+              <tr>
+                <td>NSNet2</td>
+                <td>0.8219</td>
+                <td>0.6978</td>
+                <td>1.9978</td>
+                <td>11.05</td>
+                <td>+3.03</td>
+              </tr>
+              <tr>
+                <td>NSNet3</td>
+                <td>0.8448</td>
+                <td>0.7262</td>
+                <td>2.1640</td>
+                <td>13.72</td>
+                <td>+5.70</td>
+              </tr>
+              <tr>
+                <td>GTCRN (DNS3)</td>
+                <td>0.8436</td>
+                <td>0.7273</td>
+                <td>2.1686</td>
+                <td>13.79</td>
+                <td>+5.78</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout" role="note">
+          <div class="callout-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </div>
+          <div>
+            <strong>Scope &amp; Limitations note:</strong> All models use identical inputs and scoring regions. LBMCRN and GTCRN use FP32 inference converted to PCM16
+            (GTCRN uses the official DNS3 checkpoint and offline STFT wrapper); NSNet2/3 use recorded device outputs. On the 420-utterance DNS5 subset
+            with raw input SNR <code>&lt; 6 dB</code>, LBMCRN scores STOI <code>0.7021</code> and SI-SDR <code>6.36 dB</code> (below NSNet2 in low-SNR intelligibility).
+            These development inputs were used during model selection; DNSMOS SIG and human listening evaluations remain pending.
+          </div>
+        </div>
       </div>
     </section>
 
-    <section id="esp32-s3">
-      <h2>XIAO ESP32-S3 Runtime &amp; Positioning</h2>
-      <p class="section-intro">
-        Measured on Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM) across three independent paced boots and a 10,000-frame continuous soak.
-        Full telemetry is published in <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE.md">docs/DEVICE.md</a> and
-        <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE_RESULTS.json">docs/DEVICE_RESULTS.json</a>.
-      </p>
-      <figure>
-        <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/board-cost.png" alt="XIAO ESP32-S3 runtime and resource comparison">
-        <figcaption>XIAO ESP32-S3 per-hop processing time, CPU0 utilization, and model package size comparison.</figcaption>
-      </figure>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Implementation</th>
-              <th>Audio / call</th>
-              <th>Processing time</th>
-              <th>CPU0</th>
-              <th>Package size</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="highlight">
-              <td>LBMCRN v1.0 (INT16)</td>
-              <td>16 ms</td>
-              <td>9.072 ms p50 (0 / 10,000 over 16 ms)</td>
-              <td>56.82%</td>
-              <td>133,680 B</td>
-            </tr>
-            <tr>
-              <td>NSNet2 (ESP-SR)</td>
-              <td>32 ms</td>
-              <td>8.503 ms mean</td>
-              <td>27.13%</td>
-              <td>337,709 B</td>
-            </tr>
-            <tr>
-              <td>NSNet3 (ESP-SR FP32)</td>
-              <td>16 ms</td>
-              <td>11.890 ms mean</td>
-              <td>75.00%</td>
-              <td>108,740 B</td>
-            </tr>
-            <tr>
-              <td>GTCRN (exp. ESP-DL INT16)</td>
-              <td>16 ms</td>
-              <td>37.500 ms p50</td>
-              <td>Unmeasured</td>
-              <td>Unreported</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="section-intro">
-        Under the default <code>all_psram</code> profile, LBMCRN allocates GRU lookup tables and working arrays in PSRAM
-        (<code>0 B</code> internal SRAM for GRU arrays, <code>560 B</code> cold-init internal SRAM increment, <code>279,656 B</code> cold-init PSRAM increment).
-        All 16,512 mask values across 64 real-audio frames match the frozen INT16 reference with <code>max_lsb = 0</code> (<code>mask_sequence_fnv1a32 = 0xe0a25a76</code>).
-        The componentized <a href="https://github.com/rayheto/LBMCRN/blob/main/examples/xiao_xvf3800_uac/README.md">XIAO + XVF3800 UAC2 example</a>
-        passed two USB-triggered flash/verify/recovery cycles and a 300 s / 4,800,000-sample recording with zero steady-state transport or compute-error increments
-        (9.378 ms mean / 9.635 ms max per 16 ms hop).
-      </p>
+    <!-- XIAO ESP32-S3 Runtime & Positioning -->
+    <section id="esp32-s3" class="band surface-band">
+      <div class="container">
+        <div class="section-kicker">03 · Embedded Telemetry</div>
+        <h2>XIAO ESP32-S3 Runtime &amp; Positioning</h2>
+        <p class="section-intro">
+          Measured on Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM) across three independent paced boots and a 10,000-frame continuous soak.
+          Full telemetry is published in <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE.md">docs/DEVICE.md</a> and
+          <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE_RESULTS.json">docs/DEVICE_RESULTS.json</a>.
+        </p>
 
-      <h3>Positioning &amp; Comparison Summary</h3>
-      <div class="table-wrap">
-        <table class="text-table">
-          <thead>
-            <tr>
-              <th>Model</th>
-              <th>Open-source weights &amp; training</th>
-              <th>ESP32-S3 real-time status</th>
-              <th>Package size</th>
-              <th>Paired dev STOI / SI-SDR</th>
-              <th>Best fit</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="highlight">
-              <td>LBMCRN v1.0 (INT16)</td>
-              <td>Yes (MIT: PyTorch training + FP32/INT16 weights + ESP-IDF component)</td>
-              <td>Yes — 9.072 ms p50 / 16 ms hop (56.82% CPU0, 0/10,000 overruns)</td>
-              <td>133,680 B</td>
-              <td>0.8216 / 13.21 dB (FP32&rarr;PCM16)</td>
-              <td>Custom/retrainable MIT-licensed real-time 16 ms denoising on ESP32-S3 with 0 B GRU SRAM</td>
-            </tr>
-            <tr>
-              <td>NSNet2 (ESP-SR)</td>
-              <td>Prebuilt Espressif ESP-SR runtime binary</td>
-              <td>Yes — 8.503 ms mean / 32 ms hop (27.13% CPU0)</td>
-              <td>337,709 B</td>
-              <td>0.8219 / 11.05 dB (device output)</td>
-              <td>Lowest CPU0 load when 32 ms hops and larger flash/PSRAM footprint are acceptable</td>
-            </tr>
-            <tr>
-              <td>NSNet3 (ESP-SR FP32)</td>
-              <td>Prebuilt Espressif ESP-SR runtime binary</td>
-              <td>Yes — 11.890 ms mean / 16 ms hop (75.00% CPU0)</td>
-              <td>108,740 B (+19,048 B static)</td>
-              <td>0.8448 / 13.72 dB (device output)</td>
-              <td>Higher dev quality within ESP-SR when ~75% CPU0 budget is available</td>
-            </tr>
-            <tr>
-              <td>GTCRN (DNS3 / exp. ESP-DL INT16)</td>
-              <td>Yes (upstream open-source PyTorch repo &amp; DNS3 checkpoint)</td>
-              <td>Exceeds 16 ms hop in tested exp. ESP-DL build (37.500 ms p50)</td>
-              <td>Unreported</td>
-              <td>0.8436 / 13.79 dB (FP32&rarr;PCM16)</td>
-              <td>High-quality CPU/GPU reference baseline (not real-time in tested ESP-DL INT16 build)</td>
-            </tr>
-          </tbody>
-        </table>
+        <!-- Real-Time Latency Budget Visualizer -->
+        <div class="budget-card" aria-label="ESP32-S3 per-hop latency vs 16 ms real-time deadline">
+          <div class="budget-header">
+            <h3 class="budget-title">Per-Hop Latency vs. 16 ms Real-Time Deadline (XIAO ESP32-S3, 240 MHz)</h3>
+            <span class="budget-subtitle">Scale: 0 – 40 ms · Dashed line = 16 ms hop budget</span>
+          </div>
+
+          <div class="budget-chart">
+            <div class="budget-row">
+              <div class="budget-model">
+                LBMCRN v1.0 (INT16)
+                <span class="budget-model-sub">16 ms hop · 56.82% CPU0</span>
+              </div>
+              <div class="budget-track">
+                <div class="deadline-line" aria-hidden="true"></div>
+                <div class="budget-bar bar-lbmcrn" style="width: 22.68%;">9.072 ms</div>
+              </div>
+              <div class="budget-stat">
+                9.072 ms p50
+                <span class="stat-sub stat-ok">0 / 10,000 overruns</span>
+              </div>
+            </div>
+
+            <div class="budget-row">
+              <div class="budget-model">
+                NSNet3 (ESP-SR FP32)
+                <span class="budget-model-sub">16 ms hop · 75.00% CPU0</span>
+              </div>
+              <div class="budget-track">
+                <div class="deadline-line" aria-hidden="true"></div>
+                <div class="budget-bar bar-nsnet3" style="width: 29.73%;">11.890 ms</div>
+              </div>
+              <div class="budget-stat">
+                11.890 ms mean
+                <span class="stat-sub">75.00% CPU0</span>
+              </div>
+            </div>
+
+            <div class="budget-row">
+              <div class="budget-model">
+                NSNet2 (ESP-SR, 32 ms hop)
+                <span class="budget-model-sub">32 ms hop · 27.13% CPU0</span>
+              </div>
+              <div class="budget-track">
+                <div class="deadline-line" aria-hidden="true"></div>
+                <div class="budget-bar bar-nsnet2" style="width: 21.26%;">8.503 ms</div>
+              </div>
+              <div class="budget-stat">
+                8.503 ms mean
+                <span class="stat-sub">32 ms hop / 27.13%</span>
+              </div>
+            </div>
+
+            <div class="budget-row">
+              <div class="budget-model">
+                GTCRN (exp. ESP-DL INT16)
+                <span class="budget-model-sub">16 ms hop · exceeds budget</span>
+              </div>
+              <div class="budget-track">
+                <div class="deadline-line" aria-hidden="true"></div>
+                <div class="budget-bar bar-gtcrn" style="width: 93.75%;">37.500 ms p50 (exceeds 16 ms)</div>
+              </div>
+              <div class="budget-stat">
+                37.500 ms p50
+                <span class="stat-sub stat-over">&gt; 16 ms deadline</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="budget-axis" aria-hidden="true">
+            <div class="budget-axis-spacer"></div>
+            <div class="budget-axis-track">
+              <span class="axis-tick start">0 ms</span>
+              <span class="axis-tick deadline">16 ms deadline</span>
+              <span class="axis-tick mid">30 ms</span>
+              <span class="axis-tick end">40 ms</span>
+            </div>
+            <div class="budget-axis-spacer"></div>
+          </div>
+        </div>
+
+        <figure class="gallery-plate">
+          <div class="plate-frame" data-lightbox-src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/board-cost.png" data-lightbox-caption="XIAO ESP32-S3 per-hop processing time, CPU0 utilization, and model package size comparison." role="button" tabindex="0" aria-label="Zoom XIAO ESP32-S3 runtime comparison chart">
+            <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/board-cost.png" alt="XIAO ESP32-S3 runtime and resource comparison">
+            <span class="zoom-badge">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              Zoom
+            </span>
+          </div>
+          <figcaption>
+            <span>XIAO ESP32-S3 per-hop processing time, CPU0 utilization, and model package size comparison.</span>
+            <span class="caption-zoom-hint">Click image to zoom</span>
+          </figcaption>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Implementation</th>
+                <th>Audio / call</th>
+                <th>Processing time</th>
+                <th>CPU0</th>
+                <th>Package size</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="highlight">
+                <td>LBMCRN v1.0 (INT16) <span class="row-badge">MIT</span></td>
+                <td>16 ms</td>
+                <td>9.072 ms p50 (0 / 10,000 over 16 ms)</td>
+                <td>56.82%</td>
+                <td>133,680 B</td>
+              </tr>
+              <tr>
+                <td>NSNet2 (ESP-SR)</td>
+                <td>32 ms</td>
+                <td>8.503 ms mean</td>
+                <td>27.13%</td>
+                <td>337,709 B</td>
+              </tr>
+              <tr>
+                <td>NSNet3 (ESP-SR FP32)</td>
+                <td>16 ms</td>
+                <td>11.890 ms mean</td>
+                <td>75.00%</td>
+                <td>108,740 B</td>
+              </tr>
+              <tr>
+                <td>GTCRN (exp. ESP-DL INT16)</td>
+                <td>16 ms</td>
+                <td>37.500 ms p50</td>
+                <td>Unmeasured</td>
+                <td>Unreported</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="telemetry-note">
+          Under the default <code>all_psram</code> profile, LBMCRN allocates GRU lookup tables and working arrays in PSRAM
+          (<code>0 B</code> internal SRAM for GRU arrays, <code>560 B</code> cold-init internal SRAM increment, <code>279,656 B</code> cold-init PSRAM increment).
+          All 16,512 mask values across 64 real-audio frames match the frozen INT16 reference with <code>max_lsb = 0</code> (<code>mask_sequence_fnv1a32 = 0xe0a25a76</code>).
+          The componentized <a href="https://github.com/rayheto/LBMCRN/blob/main/examples/xiao_xvf3800_uac/README.md">XIAO + XVF3800 UAC2 example</a>
+          passed two USB-triggered flash/verify/recovery cycles and a 300 s / 4,800,000-sample recording with zero steady-state transport or compute-error increments
+          (9.378 ms mean / 9.635 ms max per 16 ms hop).
+        </div>
+
+        <h3>Positioning &amp; Comparison Summary</h3>
+        <div class="table-wrap">
+          <table class="text-table">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Open-source weights &amp; training</th>
+                <th>ESP32-S3 real-time status</th>
+                <th>Package size</th>
+                <th>Paired dev STOI / SI-SDR</th>
+                <th>Best fit</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="highlight">
+                <td>LBMCRN v1.0 (INT16)</td>
+                <td>Yes (MIT: PyTorch training + FP32/INT16 weights + ESP-IDF component)</td>
+                <td>Yes — 9.072 ms p50 / 16 ms hop (56.82% CPU0, 0/10,000 overruns)</td>
+                <td>133,680 B</td>
+                <td>0.8216 / 13.21 dB (FP32&rarr;PCM16)</td>
+                <td>Custom/retrainable MIT-licensed real-time 16 ms denoising on ESP32-S3 with 0 B GRU SRAM</td>
+              </tr>
+              <tr>
+                <td>NSNet2 (ESP-SR)</td>
+                <td>Prebuilt Espressif ESP-SR runtime binary</td>
+                <td>Yes — 8.503 ms mean / 32 ms hop (27.13% CPU0)</td>
+                <td>337,709 B</td>
+                <td>0.8219 / 11.05 dB (device output)</td>
+                <td>Lowest CPU0 load when 32 ms hops and larger flash/PSRAM footprint are acceptable</td>
+              </tr>
+              <tr>
+                <td>NSNet3 (ESP-SR FP32)</td>
+                <td>Prebuilt Espressif ESP-SR runtime binary</td>
+                <td>Yes — 11.890 ms mean / 16 ms hop (75.00% CPU0)</td>
+                <td>108,740 B (+19,048 B static)</td>
+                <td>0.8448 / 13.72 dB (device output)</td>
+                <td>Higher dev quality within ESP-SR when ~75% CPU0 budget is available</td>
+              </tr>
+              <tr>
+                <td>GTCRN (DNS3 / exp. ESP-DL INT16)</td>
+                <td>Yes (upstream open-source PyTorch repo &amp; DNS3 checkpoint)</td>
+                <td>Exceeds 16 ms hop in tested exp. ESP-DL build (37.500 ms p50)</td>
+                <td>Unreported</td>
+                <td>0.8436 / 13.79 dB (FP32&rarr;PCM16)</td>
+                <td>High-quality CPU/GPU reference baseline (not real-time in tested ESP-DL INT16 build)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
-    <section id="quickstart">
-      <h2>Quick Start</h2>
-      <div class="grid-2">
-        <div class="card">
-          <h3>Python CLI &amp; Streaming</h3>
-          <p>Requires Python 3.10+. Offline WAV enhancement and bounded-memory streaming inference:</p>
-          <pre><code>git clone https://github.com/rayheto/LBMCRN.git
+    <!-- Interactive Tabbed Quick Start -->
+    <section id="quickstart" class="band">
+      <div class="container">
+        <div class="section-kicker">04 · Quick Start</div>
+        <h2>Build on ESP32-S3 or Run in Python</h2>
+        <p class="section-intro">
+          Integrate the standalone C++17 ESP-IDF component via Component Manager, build the included XIAO ESP32-S3 examples,
+          or run offline and bounded-memory streaming inference in Python 3.10+.
+        </p>
+
+        <div class="tabs-shell">
+          <div class="tablist" role="tablist" aria-label="Quick Start environments">
+            <button class="tab-btn" role="tab" id="tab-btn-component" aria-selected="true" aria-controls="tab-component" type="button">ESP-IDF Component</button>
+            <button class="tab-btn" role="tab" id="tab-btn-examples" aria-selected="false" aria-controls="tab-examples" type="button">ESP-IDF Examples</button>
+            <button class="tab-btn" role="tab" id="tab-btn-cli" aria-selected="false" aria-controls="tab-cli" type="button">Python CLI</button>
+            <button class="tab-btn" role="tab" id="tab-btn-streaming" aria-selected="false" aria-controls="tab-streaming" type="button">Python Streaming</button>
+          </div>
+
+          <div class="tab-panel active" id="tab-component" role="tabpanel" aria-labelledby="tab-btn-component">
+            <p class="tab-desc">Add <code>components/lbmcrn</code> in <code>main/idf_component.yml</code> (ESP-IDF 5.5.x). See <a href="https://github.com/rayheto/LBMCRN/blob/main/components/lbmcrn/README.md">components/lbmcrn/README.md</a> for full API details.</p>
+            <div class="code-block">
+              <div class="code-bar">
+                <span class="code-lang">main/idf_component.yml</span>
+                <button class="copy-btn" type="button" data-copy-target="code-component">Copy</button>
+              </div>
+              <pre><code id="code-component"><span class="tok-key">dependencies</span>:
+  <span class="tok-key">lbmcrn</span>:
+    <span class="tok-key">override_path</span>: <span class="tok-str">"/path/to/LBMCRN/components/lbmcrn"</span></code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="tab-examples" role="tabpanel" aria-labelledby="tab-btn-examples">
+            <p class="tab-desc">Build either included ESP32-S3 example with standard <code>idf.py</code> commands:</p>
+            <div class="code-block">
+              <div class="code-bar">
+                <span class="code-lang">bash · ESP-IDF 5.5.x</span>
+                <button class="copy-btn" type="button" data-copy-target="code-examples">Copy</button>
+              </div>
+              <pre><code id="code-examples"><span class="tok-com"># Pure-inference 512-hop benchmark</span>
+cd examples/lbmcrn_benchmark/firmware
+idf.py set-target esp32s3 &amp;&amp; idf.py build
+
+<span class="tok-com"># XIAO ESP32-S3 + XVF3800 UAC2 microphone</span>
+cd examples/xiao_xvf3800_uac/firmware
+idf.py set-target esp32s3 &amp;&amp; idf.py build</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="tab-cli" role="tabpanel" aria-labelledby="tab-btn-cli">
+            <p class="tab-desc">Requires Python 3.10+. Install dependencies and run offline WAV denoising:</p>
+            <div class="code-block">
+              <div class="code-bar">
+                <span class="code-lang">bash · Python 3.10+</span>
+                <button class="copy-btn" type="button" data-copy-target="code-cli">Copy</button>
+              </div>
+              <pre><code id="code-cli">git clone https://github.com/rayheto/LBMCRN.git
 cd LBMCRN
 python -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -r requirements.txt
 
-# Offline WAV denoising
+<span class="tok-com"># Offline WAV denoising</span>
 python infer.py --input noisy.wav --output output/enhanced.wav</code></pre>
-          <pre><code>from stream import StreamingLBMCRN
+            </div>
+          </div>
 
-streamer = StreamingLBMCRN.from_pretrained(device="cpu")
-out = streamer.process_chunk(chunk_f32_16k)
-tail = streamer.flush()
-streamer.reset()</code></pre>
-        </div>
-        <div class="card">
-          <h3>ESP-IDF Component Manager (ESP32-S3)</h3>
-          <p>Add <code>components/lbmcrn</code> in <code>main/idf_component.yml</code> (ESP-IDF 5.5.x):</p>
-          <pre><code>dependencies:
-  lbmcrn:
-    override_path: "/path/to/LBMCRN/components/lbmcrn"</code></pre>
-          <p>Build either included ESP32-S3 example with standard <code>idf.py</code> commands:</p>
-          <pre><code># Pure-inference 512-hop benchmark
-cd examples/lbmcrn_benchmark/firmware
-idf.py set-target esp32s3 &amp;&amp; idf.py build
+          <div class="tab-panel" id="tab-streaming" role="tabpanel" aria-labelledby="tab-btn-streaming">
+            <p class="tab-desc">Bounded-memory <code>O(1)</code> streaming inference matching full-file output within <code>&lt; 1e-5</code> max abs error:</p>
+            <div class="code-block">
+              <div class="code-bar">
+                <span class="code-lang">python · stream.py</span>
+                <button class="copy-btn" type="button" data-copy-target="code-streaming">Copy</button>
+              </div>
+              <pre><code id="code-streaming"><span class="tok-kw">from</span> stream <span class="tok-kw">import</span> StreamingLBMCRN
 
-# XIAO ESP32-S3 + XVF3800 UAC2 microphone
-cd examples/xiao_xvf3800_uac/firmware
-idf.py set-target esp32s3 &amp;&amp; idf.py build</code></pre>
+streamer = StreamingLBMCRN.<span class="tok-fn">from_pretrained</span>(device=<span class="tok-str">"cpu"</span>)
+out = streamer.<span class="tok-fn">process_chunk</span>(chunk_f32_16k)
+tail = streamer.<span class="tok-fn">flush</span>()
+streamer.<span class="tok-fn">reset</span>()</code></pre>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="faq">
-      <h2>Frequently Asked Questions</h2>
-      <details class="faq-item" open>
-        <summary>Can LBMCRN run real-time neural noise suppression on ESP32-S3?</summary>
-        <p>Yes. On a Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM), the frozen 133,680 B INT16 ESP-DL package runs at 9.072 ms median per 16 ms hop (56.82% CPU0), with 0 / 10,000 frames exceeding 16 ms in continuous soak and 0 LSB mask error across all 16,512 reference values.</p>
-      </details>
-      <details class="faq-item">
-        <summary>How much internal SRAM and PSRAM does LBMCRN use on ESP32-S3?</summary>
-        <p>Under the default <code>all_psram</code> profile, GRU lookup tables and working arrays use 0 B internal SRAM (27,584 B PSRAM). Cold-init dynamic heap increments are 560 B internal SRAM and 279,656 B PSRAM, leaving 312,975 B free internal SRAM and 6,251,428 B free PSRAM after the 10,000-frame continuous run.</p>
-      </details>
-      <details class="faq-item">
-        <summary>How do I integrate LBMCRN into an existing ESP-IDF project?</summary>
-        <p>Add <code>lbmcrn</code> via <code>override_path</code> in <code>main/idf_component.yml</code> pointing to <code>components/lbmcrn</code>, include <code>lbmcrn_component.h</code>, and build with <code>idf.py set-target esp32s3 &amp;&amp; idf.py build</code> (ESP-IDF 5.5.x). The component manifest resolves vendored <code>esp-dl</code> and <code>kissfft</code> plus pinned registry dependencies automatically.</p>
-      </details>
-      <details class="faq-item">
-        <summary>How does LBMCRN compare to NSNet2, NSNet3, and GTCRN?</summary>
-        <p>Across 1,792 paired development utterances, LBMCRN v1.0 achieves STOI 0.8216 / SI-SDR 13.21 dB (higher SI-SDR than NSNet2 at 11.05 dB with comparable STOI 0.8219, and below NSNet3 0.8448 / GTCRN 0.8436). On XIAO ESP32-S3, LBMCRN runs in real time on 16 ms hops (9.072 ms p50, 56.82% CPU0) versus NSNet3 (11.890 ms mean, 75.00% CPU0) and the tested experimental ESP-DL INT16 GTCRN build (37.500 ms p50), while providing MIT-licensed end-to-end training code and weights.</p>
-      </details>
-      <details class="faq-item">
-        <summary>What are the known limitations of LBMCRN v1.0?</summary>
-        <p>LBMCRN v1.0 targets mono 16 kHz audio with unity gain (no AGC or limiter). On the 420-utterance DNS5 subset with raw input SNR below 6 dB, it scores STOI 0.7021 / SI-SDR 6.36 dB (below NSNet2 in low-SNR intelligibility). DNSMOS SIG, full on-device PCM quality evaluation, human listening tests, and multi-hour soak tests remain pending.</p>
-      </details>
-    </section>
+    <!-- FAQ & Citation -->
+    <section id="faq" class="band surface-band">
+      <div class="container">
+        <div class="section-kicker">05 · Reference &amp; FAQ</div>
+        <h2>Frequently Asked Questions</h2>
 
-    <footer>
-      <div class="footer-links">
-        <a href="https://github.com/rayheto/LBMCRN">GitHub Repository</a>
-        <a href="https://github.com/rayheto/LBMCRN/blob/main/LICENSE">MIT License</a>
-        <a href="https://github.com/rayheto/LBMCRN/blob/main/CITATION.cff">CITATION.cff</a>
-        <a href="./llms.txt">llms.txt</a>
-        <a href="./quality.html">Interactive Quality Table</a>
-        <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/MODEL_CARD.md">Model Card</a>
-        <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE.md">ESP32-S3 Telemetry</a>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>
+              <span>Can LBMCRN run real-time neural noise suppression on ESP32-S3?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </summary>
+            <div class="faq-body">
+              <p>Yes. On a Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM), the frozen 133,680 B INT16 ESP-DL package runs at 9.072 ms median per 16 ms hop (56.82% CPU0), with 0 / 10,000 frames exceeding 16 ms in continuous soak and 0 LSB mask error across all 16,512 reference values.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>How much internal SRAM and PSRAM does LBMCRN use on ESP32-S3?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </summary>
+            <div class="faq-body">
+              <p>Under the default <code>all_psram</code> profile, GRU lookup tables and working arrays use 0 B internal SRAM (27,584 B PSRAM). Cold-init dynamic heap increments are 560 B internal SRAM and 279,656 B PSRAM, leaving 312,975 B free internal SRAM and 6,251,428 B free PSRAM after the 10,000-frame continuous run.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>How do I integrate LBMCRN into an existing ESP-IDF project?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </summary>
+            <div class="faq-body">
+              <p>Add <code>lbmcrn</code> via <code>override_path</code> in <code>main/idf_component.yml</code> pointing to <code>components/lbmcrn</code>, include <code>lbmcrn_component.h</code>, and build with <code>idf.py set-target esp32s3 &amp;&amp; idf.py build</code> (ESP-IDF 5.5.x). The component manifest resolves vendored <code>esp-dl</code> and <code>kissfft</code> plus pinned registry dependencies automatically.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>How does LBMCRN compare to NSNet2, NSNet3, and GTCRN?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </summary>
+            <div class="faq-body">
+              <p>Across 1,792 paired development utterances, LBMCRN v1.0 achieves STOI 0.8216 / SI-SDR 13.21 dB (higher SI-SDR than NSNet2 at 11.05 dB with comparable STOI 0.8219, and below NSNet3 0.8448 / GTCRN 0.8436). On XIAO ESP32-S3, LBMCRN runs in real time on 16 ms hops (9.072 ms p50, 56.82% CPU0) versus NSNet3 (11.890 ms mean, 75.00% CPU0) and the tested experimental ESP-DL INT16 GTCRN build (37.500 ms p50), while providing MIT-licensed end-to-end training code and weights.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>What are the known limitations of LBMCRN v1.0?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </summary>
+            <div class="faq-body">
+              <p>LBMCRN v1.0 targets mono 16 kHz audio with unity gain (no AGC or limiter). On the 420-utterance DNS5 subset with raw input SNR below 6 dB, it scores STOI 0.7021 / SI-SDR 6.36 dB (below NSNet2 in low-SNR intelligibility). DNSMOS SIG, full on-device PCM quality evaluation, human listening tests, and multi-hour soak tests remain pending.</p>
+            </div>
+          </details>
+        </div>
+
+        <!-- Cite LBMCRN -->
+        <div class="cite-card">
+          <div class="cite-header">
+            <h3>Cite LBMCRN</h3>
+            <a class="cite-link" href="https://github.com/rayheto/LBMCRN/blob/main/CITATION.cff">CITATION.cff &rarr;</a>
+          </div>
+          <div class="code-block">
+            <div class="code-bar">
+              <span class="code-lang">BibTeX · v1.0.0</span>
+              <button class="copy-btn" type="button" data-copy-target="code-bibtex">Copy BibTeX</button>
+            </div>
+            <pre><code id="code-bibtex">@software{he2026lbmcrn,
+  author  = {He, Ray},
+  title   = {LBMCRN: Real-Time 16 kHz Neural Speech Enhancement for CPU and ESP32-S3},
+  version = {1.0.0},
+  year    = {2026},
+  month   = dec,
+  license = {MIT},
+  url     = {https://github.com/rayheto/LBMCRN}
+}</code></pre>
+          </div>
+        </div>
       </div>
-      <div>LBMCRN is released under the MIT License. External datasets referenced in <code>docs/DATA.md</code> remain subject to their respective upstream licenses.</div>
-    </footer>
+    </section>
   </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <a class="brand" href="#">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="2.2" stroke-linecap="round">
+              <line x1="3" y1="12" x2="3" y2="12"/>
+              <line x1="7" y1="8" x2="7" y2="16"/>
+              <line x1="12" y1="4" x2="12" y2="20"/>
+              <line x1="17" y1="7" x2="17" y2="17"/>
+              <line x1="21" y1="10" x2="21" y2="14"/>
+            </svg>
+          </span>
+          LBMCRN
+          <span class="version-pill">v1.0.0</span>
+        </a>
+        <div class="footer-links">
+          <a href="https://github.com/rayheto/LBMCRN">GitHub Repository</a>
+          <a href="https://github.com/rayheto/LBMCRN/releases/tag/v1.0.0">Release v1.0.0</a>
+          <a href="https://github.com/rayheto/LBMCRN/blob/main/LICENSE">MIT License</a>
+          <a href="https://github.com/rayheto/LBMCRN/blob/main/CITATION.cff">CITATION.cff</a>
+          <a href="./llms.txt">llms.txt</a>
+          <a href="./quality.html">Interactive Quality Table</a>
+          <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/MODEL_CARD.md">Model Card</a>
+          <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE.md">ESP32-S3 Telemetry</a>
+        </div>
+      </div>
+      <div class="footer-legal">
+        LBMCRN is released under the MIT License. External datasets referenced in <code>docs/DATA.md</code> remain subject to their respective upstream licenses.
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Expanded figure view">
+    <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close expanded figure">&times;</button>
+    <div class="lightbox-dialog">
+      <img class="lightbox-img" id="lightbox-img" alt="">
+      <div class="lightbox-caption" id="lightbox-caption"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Quick Start tabs
+      var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
+      var tabPanels = Array.prototype.slice.call(document.querySelectorAll('.tab-panel'));
+
+      function activateTab(btn) {
+        var targetId = btn.getAttribute('aria-controls');
+        tabButtons.forEach(function (b) {
+          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+        });
+        tabPanels.forEach(function (p) {
+          p.classList.toggle('active', p.id === targetId);
+        });
+      }
+
+      tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () { activateTab(btn); });
+      });
+
+      // Copy buttons with clipboard fallback
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).catch(function () {
+            return fallbackCopy(text);
+          });
+        }
+        return Promise.resolve(fallbackCopy(text));
+      }
+
+      function fallbackCopy(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      Array.prototype.slice.call(document.querySelectorAll('.copy-btn')).forEach(function (btn) {
+        var originalLabel = btn.textContent;
+        btn.addEventListener('click', function () {
+          var targetId = btn.getAttribute('data-copy-target');
+          var el = document.getElementById(targetId);
+          if (!el) return;
+          copyText(el.textContent).then(function () {
+            btn.textContent = 'Copied!';
+            btn.classList.add('copied');
+            window.setTimeout(function () {
+              btn.textContent = originalLabel;
+              btn.classList.remove('copied');
+            }, 1800);
+          });
+        });
+      });
+
+      // Lightbox modal
+      var lightbox = document.getElementById('lightbox');
+      var lightboxImg = document.getElementById('lightbox-img');
+      var lightboxCaption = document.getElementById('lightbox-caption');
+      var lightboxClose = document.getElementById('lightbox-close');
+
+      function openLightbox(src, alt, caption) {
+        lightboxImg.src = src;
+        lightboxImg.alt = alt || '';
+        lightboxCaption.textContent = caption || '';
+        lightbox.classList.add('open');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeLightbox() {
+        lightbox.classList.remove('open');
+        lightboxImg.removeAttribute('src');
+        document.body.style.overflow = '';
+      }
+
+      Array.prototype.slice.call(document.querySelectorAll('[data-lightbox-src]')).forEach(function (frame) {
+        function trigger() {
+          var img = frame.querySelector('img');
+          openLightbox(
+            frame.getAttribute('data-lightbox-src'),
+            img ? img.alt : '',
+            frame.getAttribute('data-lightbox-caption')
+          );
+        }
+        frame.addEventListener('click', trigger);
+        frame.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            trigger();
+          }
+        });
+      });
+
+      lightboxClose.addEventListener('click', closeLightbox);
+      lightbox.addEventListener('click', function (e) {
+        if (e.target === lightbox) closeLightbox();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && lightbox.classList.contains('open')) {
+          closeLightbox();
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
