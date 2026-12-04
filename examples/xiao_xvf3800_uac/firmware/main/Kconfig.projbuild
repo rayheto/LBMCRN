@@ -1,0 +1,50 @@
+menu "LBMCRN XIAO XVF3800 UAC Configuration"
+
+    config LBMCRN_XIAO_I2S_BCLK_GPIO
+        int "XVF3800 I2S BCLK GPIO"
+        default 8
+        help
+            GPIO connected to the XVF3800 I2S bit clock (BCLK).
+            Default for Seeed Studio XIAO ESP32-S3 is GPIO 8.
+
+    config LBMCRN_XIAO_I2S_WS_GPIO
+        int "XVF3800 I2S WS (LRCLK) GPIO"
+        default 7
+        help
+            GPIO connected to the XVF3800 I2S word select (WS / LRCLK).
+            Default for Seeed Studio XIAO ESP32-S3 is GPIO 7.
+
+    config LBMCRN_XIAO_I2S_DIN_GPIO
+        int "XVF3800 I2S DIN GPIO"
+        default 43
+        help
+            GPIO connected to the XVF3800 I2S data output (XIAO DIN).
+            Default for Seeed Studio XIAO ESP32-S3 is GPIO 43.
+
+    config LBMCRN_XIAO_I2C_SDA_GPIO
+        int "XVF3800 Control I2C SDA GPIO"
+        default 5
+        help
+            GPIO connected to the XVF3800 control I2C SDA line.
+            Default for Seeed Studio XIAO ESP32-S3 is GPIO 5.
+
+    config LBMCRN_XIAO_I2C_SCL_GPIO
+        int "XVF3800 Control I2C SCL GPIO"
+        default 6
+        help
+            GPIO connected to the XVF3800 control I2C SCL line.
+            Default for Seeed Studio XIAO ESP32-S3 is GPIO 6.
+
+    config LBMCRN_XIAO_I2C_ADDR
+        hex "XVF3800 Control I2C 7-bit address"
+        default 0x2c
+        help
+            7-bit I2C address of the XVF3800 control interface.
+
+    config LBMCRN_XIAO_MODEL_PARTITION
+        string "Model flash partition label"
+        default "models"
+        help
+            Flash data partition label containing checkpoints/lbmcrn-v1.0-int16.espdl.
+
+endmenu

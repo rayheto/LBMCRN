@@ -5,6 +5,7 @@
 #include <cstring>
 #include <new>
 
+#include "sdkconfig.h"
 #include "driver/i2s_std.h"
 #include "driver/i2c_master.h"
 #include "driver/pulse_cnt.h"
@@ -29,9 +30,9 @@ constexpr int SAMPLE_RATE = 16000;
 constexpr int AUDIO_HOP = 256;
 constexpr int FRAME_COUNT = 8;
 constexpr int USB_RING_SAMPLES = 2048;
-constexpr gpio_num_t BCLK = GPIO_NUM_8;
-constexpr gpio_num_t WS = GPIO_NUM_7;
-constexpr gpio_num_t DIN = GPIO_NUM_43;
+constexpr gpio_num_t BCLK = static_cast<gpio_num_t>(CONFIG_LBMCRN_XIAO_I2S_BCLK_GPIO);
+constexpr gpio_num_t WS = static_cast<gpio_num_t>(CONFIG_LBMCRN_XIAO_I2S_WS_GPIO);
+constexpr gpio_num_t DIN = static_cast<gpio_num_t>(CONFIG_LBMCRN_XIAO_I2S_DIN_GPIO);
 
 struct AudioFrame {
     int16_t pcm[AUDIO_HOP];
@@ -92,8 +93,8 @@ bool xvf_read(i2c_master_dev_handle_t device, uint8_t resource, uint8_t command,
 void identify_xvf() {
     i2c_master_bus_config_t config{};
     config.i2c_port = I2C_NUM_0;
-    config.sda_io_num = GPIO_NUM_5;
-    config.scl_io_num = GPIO_NUM_6;
+    config.sda_io_num = static_cast<gpio_num_t>(CONFIG_LBMCRN_XIAO_I2C_SDA_GPIO);
+    config.scl_io_num = static_cast<gpio_num_t>(CONFIG_LBMCRN_XIAO_I2C_SCL_GPIO);
     config.clk_source = I2C_CLK_SRC_DEFAULT;
     config.glitch_ignore_cnt = 7;
     config.flags.enable_internal_pullup = true;
@@ -101,7 +102,7 @@ void identify_xvf() {
     if (i2c_new_master_bus(&config, &bus) != ESP_OK) return;
     i2c_device_config_t device_config{};
     device_config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    device_config.device_address = 0x2c;
+    device_config.device_address = CONFIG_LBMCRN_XIAO_I2C_ADDR;
     device_config.scl_speed_hz = 100000;
     i2c_master_dev_handle_t device = nullptr;
     if (i2c_master_bus_add_device(bus, &device_config, &device) == ESP_OK) {
@@ -388,7 +389,7 @@ void initialize_audio() {
     stats.stage = 1;
     lbmcrn::Config config;
     config.model_source = lbmcrn::ModelSource::kFlashPartition;
-    config.partition_label = "models";
+    config.partition_label = CONFIG_LBMCRN_XIAO_MODEL_PARTITION;
     config.param_copy = true;
     config.runtime_mode = lbmcrn::RuntimeMode::kSingleCore;
     if (lbmcrn::create_and_init(&engine, config) != lbmcrn::Status::kOk) {
