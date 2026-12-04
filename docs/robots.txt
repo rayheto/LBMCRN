@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rayheto.github.io/LBMCRN/sitemap.xml
