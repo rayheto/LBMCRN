@@ -5,7 +5,7 @@
 <h1 align="center">LBMCRN</h1>
 
 <p align="center">
-  <strong>29.2K-parameter causal speech enhancement for CPU and ESP32-S3 microcontrollers</strong>
+  <strong>29.2K-parameter causal neural noise suppression &amp; speech enhancement for CPU and ESP32-S3 microcontrollers</strong>
 </p>
 
 <p align="center">
@@ -17,18 +17,20 @@
 </p>
 
 <p align="center">
+  <a href="https://rayheto.github.io/LBMCRN/">Project Page</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#offline-inference">Offline Inference</a> ·
   <a href="#streaming-inference">Streaming</a> ·
   <a href="#quality">Quality</a> ·
   <a href="#xiao-esp32-s3">XIAO ESP32-S3</a> ·
-  <a href="#training--evaluation">Training &amp; Eval</a>
+  <a href="#faq">FAQ</a> ·
+  <a href="llms.txt">llms.txt</a>
 </p>
 
 ---
 
-**LBMCRN** is a lightweight, strictly causal speech enhancement model for mono 16 kHz audio. It combines a causal convolutional encoder–decoder with two low-rank frequency-mixing and temporal GRU bottleneck blocks, predicting a complex ratio mask in 29,220 parameters.
+**LBMCRN** is a lightweight, strictly causal neural noise suppression and speech enhancement model for mono 16 kHz audio denoising. It combines a causal convolutional encoder–decoder with two low-rank frequency-mixing and temporal GRU bottleneck blocks, predicting a complex ratio mask in 29,220 parameters, and ships with a standalone C++17 component ready for the ESP-IDF Component Manager.
 
 ## Highlights
 
@@ -167,7 +169,38 @@ LBMCRN v1.0 allocates GRU lookup tables and working arrays in PSRAM (`0 B` inter
 
 [`examples/lbmcrn_benchmark/`](examples/lbmcrn_benchmark/) is a pure-inference ESP-IDF example with no board audio. It runs 512 consecutive hops, checks reset replay determinism and dual-instance isolation, and reports timing, heap-drift and stack evidence over UART. Its on-device run measured zero steady-state heap drift and zero over-deadline hops across 512 hops, with deterministic mask and PCM digests between the clean and dump builds.
 
+#### ESP-IDF Component Quick Start
+
+Consume `components/lbmcrn` in any ESP-IDF 5.5.x (`esp32s3`) project via the ESP-IDF Component Manager (`main/idf_component.yml`):
+
+```yaml
+dependencies:
+  lbmcrn:
+    override_path: "/path/to/LBMCRN/components/lbmcrn"
+```
+
+Build either included example with standard `idf.py` commands:
+
+```bash
+# Pure-inference 512-hop benchmark
+cd examples/lbmcrn_benchmark/firmware && idf.py set-target esp32s3 && idf.py build
+
+# End-to-end XIAO ESP32-S3 + XVF3800 UAC2 USB microphone
+cd examples/xiao_xvf3800_uac/firmware && idf.py set-target esp32s3 && idf.py build
+```
+
 See [`docs/DEVICE.md`](docs/DEVICE.md) and [`docs/DEVICE_RESULTS.json`](docs/DEVICE_RESULTS.json) for full telemetry.
+
+### Positioning & Comparison Summary
+
+Summary grounded in the paired 1,792-utterance development comparison and XIAO ESP32-S3 measurements above (see scope notes in [`#quality`](#quality) and [`docs/DEVICE.md`](docs/DEVICE.md)):
+
+| Model | Open-source weights & training code | ESP32-S3 real-time status (16 ms / 32 ms hop) | Package size | Paired dev STOI / SI-SDR | Best fit |
+| --- | --- | --- | ---: | ---: | --- |
+| **LBMCRN v1.0 (INT16)** | Yes (MIT: PyTorch training + FP32/INT16 weights + ESP-IDF component) | Yes — 9.072 ms p50 / 16 ms hop (56.82% CPU0, `0 / 10,000` overruns) | 133,680 B | 0.8216 / 13.21 dB (FP32→PCM16) | Custom/retrainable MIT-licensed real-time 16 ms denoising on ESP32-S3 with `0 B` GRU SRAM |
+| NSNet2 (ESP-SR) | Prebuilt Espressif ESP-SR runtime binary | Yes — 8.503 ms mean / 32 ms hop (27.13% CPU0) | 337,709 B | 0.8219 / 11.05 dB (device output) | Lowest CPU0 load when 32 ms frame hops and a larger flash/PSRAM footprint are acceptable |
+| NSNet3 (ESP-SR FP32) | Prebuilt Espressif ESP-SR runtime binary | Yes — 11.890 ms mean / 16 ms hop (75.00% CPU0) | 108,740 B (+19,048 B static) | 0.8448 / 13.72 dB (device output) | Higher dev quality within ESP-SR when ~75% CPU0 budget is available |
+| GTCRN (DNS3 / exp. ESP-DL INT16) | Yes (upstream open-source PyTorch repo & DNS3 checkpoint) | Exceeds 16 ms hop in tested exp. ESP-DL build (37.500 ms p50) | Unreported | 0.8436 / 13.79 dB (FP32→PCM16) | High-quality CPU/GPU reference baseline (not real-time in the tested ESP-DL INT16 build) |
 
 ## Training & Evaluation
 
@@ -200,6 +233,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 | Module | Guide | Scope |
 | --- | --- | --- |
+| Project page | [Live Project Page](https://rayheto.github.io/LBMCRN/) · [`llms.txt`](llms.txt) | Overview, benchmarks, quick start, and LLM-friendly summary |
 | Model identity | [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) | Frozen v1.0 architecture, scores, and known limitations |
 | Streaming API | [`stream/README.md`](stream/README.md) | Frame/chunk API, state footprint, flush & reset contracts |
 | Data pipeline | [`docs/DATA.md`](docs/DATA.md) | Dataset registry, license boundaries, anti-leakage & exclusion rules |
@@ -208,6 +242,28 @@ python -m unittest discover -s tests -p "test_*.py" -v
 | Edge telemetry | [`docs/DEVICE.md`](docs/DEVICE.md) | XIAO ESP32-S3 latency, memory, and integer mask parity |
 | Embedded component | [`components/lbmcrn/README.md`](components/lbmcrn/README.md) | C++17 API, streaming/flush semantics, resource contract |
 | Inference benchmark | [`examples/lbmcrn_benchmark/README.md`](examples/lbmcrn_benchmark/README.md) | Pure-inference ESP-IDF build and on-device checks |
+| XIAO UAC2 example | [`examples/xiao_xvf3800_uac/README.md`](examples/xiao_xvf3800_uac/README.md) | End-to-end XIAO ESP32-S3 + XVF3800 I2S-to-TinyUSB UAC2 microphone |
+
+## FAQ
+
+**Can LBMCRN run real-time neural noise suppression on ESP32-S3?**  
+Yes. On a Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM), the frozen 133,680 B INT16 ESP-DL package runs at **9.072 ms median** per 16 ms hop (`56.82%` CPU0), with `0 / 10,000` frames exceeding 16 ms in continuous soak and `0` LSB mask error across all 16,512 reference values.
+
+**How much internal SRAM and PSRAM does LBMCRN use on ESP32-S3?**  
+Under the default `all_psram` profile, GRU lookup tables and working arrays use **0 B internal SRAM** (`27,584 B` PSRAM). Cold-init dynamic heap increments are **560 B internal SRAM** and **279,656 B PSRAM**, leaving `312,975 B` free internal SRAM and `6,251,428 B` free PSRAM after the 10,000-frame continuous run.
+
+**How do I integrate LBMCRN into an existing ESP-IDF project?**  
+Add `lbmcrn` via `override_path` in `main/idf_component.yml` pointing to `components/lbmcrn`, include `lbmcrn_component.h`, and build with `idf.py set-target esp32s3 && idf.py build` (ESP-IDF 5.5.x). The component manifest resolves vendored `esp-dl` and `kissfft` plus pinned registry dependencies automatically.
+
+**How does LBMCRN compare to NSNet2, NSNet3, and GTCRN?**  
+Across 1,792 paired development utterances, LBMCRN v1.0 achieves STOI `0.8216` / SI-SDR `13.21 dB` (higher SI-SDR than NSNet2's `11.05 dB` at comparable STOI `0.8219`, and below NSNet3 `0.8448` / GTCRN `0.8436`). On XIAO ESP32-S3, LBMCRN runs in real time on 16 ms hops (`9.072 ms` p50, `56.82%` CPU0) versus NSNet3 (`11.890 ms` mean, `75.00%` CPU0) and the tested experimental ESP-DL INT16 GTCRN build (`37.500 ms` p50), while providing MIT-licensed end-to-end training code and weights.
+
+**What are the known limitations of LBMCRN v1.0?**  
+LBMCRN v1.0 targets mono 16 kHz audio with unity gain (no AGC or limiter). On the 420-utterance DNS5 subset with raw input SNR `< 6 dB`, it scores STOI `0.7021` / SI-SDR `6.36 dB` (below NSNet2 in low-SNR intelligibility). DNSMOS SIG, full on-device PCM quality evaluation, human listening tests, and multi-hour soak tests remain pending.
+
+## Citation
+
+If you use LBMCRN in your research or embedded audio project, please cite this repository using [`CITATION.cff`](CITATION.cff) (or GitHub's *Cite this repository* button).
 
 ## Related Repositories
 

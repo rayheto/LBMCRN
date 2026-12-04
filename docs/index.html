@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LBMCRN — Real-Time 16 kHz Neural Noise Suppression for ESP32-S3 (ESP-IDF / PyTorch)</title>
+  <meta name="description" content="LBMCRN is a 29,220-parameter strictly causal 16 kHz neural noise suppression and speech enhancement model (133,680 B INT16 ESP-DL, 9.072 ms median per 16 ms hop on XIAO ESP32-S3). MIT-licensed PyTorch training, streaming Python, and standalone C++17 ESP-IDF component.">
+  <link rel="canonical" href="https://rayheto.github.io/LBMCRN/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LBMCRN">
+  <meta property="og:title" content="LBMCRN — Real-Time 16 kHz Neural Noise Suppression for ESP32-S3">
+  <meta property="og:description" content="29,220-parameter causal speech enhancement and audio denoising model: 133,680 B INT16 ESP-DL package, 9.072 ms median per 16 ms hop on XIAO ESP32-S3, 0 / 10,000 deadline overruns, MIT licensed.">
+  <meta property="og:url" content="https://rayheto.github.io/LBMCRN/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/overview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="LBMCRN — Real-Time 16 kHz Neural Noise Suppression for ESP32-S3">
+  <meta name="twitter:description" content="29,220-parameter causal speech enhancement model: 133,680 B INT16 ESP-DL, 9.072 ms p50 per 16 ms hop on ESP32-S3, MIT licensed PyTorch + ESP-IDF component.">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/overview.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "LBMCRN",
+        "alternateName": "LBMCRN v1.0",
+        "description": "Real-time 16 kHz causal neural noise suppression and speech enhancement model (29,220 parameters, 133,680 B INT16 ESP-DL package, 9.072 ms median per 16 ms hop on XIAO ESP32-S3) with PyTorch training, bounded-memory Python streaming, and a standalone C++17 ESP-IDF component.",
+        "url": "https://rayheto.github.io/LBMCRN/",
+        "codeRepository": "https://github.com/rayheto/LBMCRN",
+        "license": "https://github.com/rayheto/LBMCRN/blob/main/LICENSE",
+        "version": "1.0.0",
+        "datePublished": "2026-12-04",
+        "programmingLanguage": ["Python", "C++", "C"],
+        "runtimePlatform": ["PyTorch", "ESP-IDF 5.5", "ESP32-S3", "CPU"],
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Linux, macOS, Windows, FreeRTOS (ESP-IDF)",
+        "author": {
+          "@type": "Person",
+          "name": "Ray He",
+          "alternateName": "rayheto",
+          "url": "https://github.com/rayheto"
+        },
+        "keywords": [
+          "esp32-s3",
+          "esp-idf",
+          "esp-dl",
+          "speech-enhancement",
+          "noise-suppression",
+          "audio-denoising",
+          "tinyml",
+          "edge-ai",
+          "real-time-audio",
+          "causal",
+          "pytorch"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Can LBMCRN run real-time neural noise suppression on ESP32-S3?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. On a Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM), the frozen 133,680 B INT16 ESP-DL package runs at 9.072 ms median per 16 ms hop (56.82% CPU0), with 0 / 10,000 frames exceeding 16 ms in continuous soak and 0 LSB mask error across all 16,512 reference values."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How much internal SRAM and PSRAM does LBMCRN use on ESP32-S3?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Under the default all_psram profile, GRU lookup tables and working arrays use 0 B internal SRAM (27,584 B PSRAM). Cold-init dynamic heap increments are 560 B internal SRAM and 279,656 B PSRAM, leaving 312,975 B free internal SRAM and 6,251,428 B free PSRAM after the 10,000-frame continuous run."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I integrate LBMCRN into an existing ESP-IDF project?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Add lbmcrn via override_path in main/idf_component.yml pointing to components/lbmcrn, include lbmcrn_component.h, and build with idf.py set-target esp32s3 && idf.py build (ESP-IDF 5.5.x). The component manifest resolves vendored esp-dl and kissfft plus pinned registry dependencies automatically."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does LBMCRN compare to NSNet2, NSNet3, and GTCRN?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Across 1,792 paired development utterances, LBMCRN v1.0 achieves STOI 0.8216 / SI-SDR 13.21 dB (higher SI-SDR than NSNet2 at 11.05 dB with comparable STOI 0.8219, and below NSNet3 0.8448 / GTCRN 0.8436). On XIAO ESP32-S3, LBMCRN runs in real time on 16 ms hops (9.072 ms p50, 56.82% CPU0) versus NSNet3 (11.890 ms mean, 75.00% CPU0) and the tested experimental ESP-DL INT16 GTCRN build (37.500 ms p50), while providing MIT-licensed end-to-end training code and weights."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What are the known limitations of LBMCRN v1.0?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "LBMCRN v1.0 targets mono 16 kHz audio with unity gain (no AGC or limiter). On the 420-utterance DNS5 subset with raw input SNR below 6 dB, it scores STOI 0.7021 / SI-SDR 6.36 dB (below NSNet2 in low-SNR intelligibility). DNSMOS SIG, full on-device PCM quality evaluation, human listening tests, and multi-hour soak tests remain pending."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f7fa;
+      --surface: #ffffff;
+      --surface-alt: #e7eef3;
+      --ink: #14283a;
+      --heading: #102d42;
+      --muted: #506375;
+      --border: #d9e3ec;
+      --accent: #0f766e;
+      --accent-dark: #16384b;
+      --accent-soft: #e2f3ed;
+      --warn-bg: #fff8eb;
+      --warn-border: #e7c98a;
+      --code-bg: #0f2230;
+      --code-ink: #e8f1f8;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "DejaVu Sans", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    header.topbar {
+      background: var(--accent-dark);
+      color: #fff;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .topbar-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 24px;
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      color: #fff;
+    }
+    .brand span {
+      font-weight: 400;
+      opacity: 0.78;
+      margin-left: 8px;
+      font-size: 13px;
+    }
+    nav.topnav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 13px;
+    }
+    nav.topnav a {
+      color: #dce9f2;
+      font-weight: 500;
+    }
+    nav.topnav a:hover { color: #fff; text-decoration: none; }
+    .hero {
+      padding: 48px 0 32px;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: clamp(30px, 4.4vw, 44px);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      color: var(--heading);
+      margin: 0 0 14px;
+    }
+    .lead {
+      font-size: 17px;
+      color: var(--muted);
+      max-width: 780px;
+      margin: 0 0 24px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 30px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--accent-dark);
+      color: #fff;
+    }
+    .btn-primary:hover { background: #1e4b63; text-decoration: none; }
+    .btn-accent {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-accent:hover { background: #0c5f58; text-decoration: none; }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--heading);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover { background: var(--surface-alt); text-decoration: none; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 14px;
+    }
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .metric-value {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--heading);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .metric-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    section {
+      padding: 28px 0;
+    }
+    h2 {
+      font-size: 24px;
+      letter-spacing: -0.02em;
+      color: var(--heading);
+      margin: 0 0 10px;
+    }
+    h3 {
+      font-size: 17px;
+      color: var(--heading);
+      margin: 22px 0 8px;
+    }
+    p.section-intro {
+      color: var(--muted);
+      margin: 0 0 18px;
+      max-width: 820px;
+    }
+    figure {
+      margin: 18px 0 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 6px;
+    }
+    figcaption {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin: 14px 0 16px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    th, td {
+      padding: 13px 14px;
+      text-align: right;
+      border-bottom: 1px solid #e6edf3;
+    }
+    thead th {
+      background: var(--accent-dark);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    th:first-child, td:first-child { text-align: left; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr.highlight { background: var(--accent-soft); font-weight: 600; }
+    .text-table th, .text-table td { text-align: left; vertical-align: top; }
+    .note {
+      background: var(--surface-alt);
+      border-left: 4px solid var(--accent-dark);
+      border-radius: 0 8px 8px 0;
+      padding: 13px 16px;
+      font-size: 13.5px;
+      color: var(--ink);
+      margin: 14px 0;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-ink);
+      padding: 14px 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.5;
+      margin: 10px 0 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 0.92em;
+    }
+    p code, li code, td code {
+      background: #e9f0f5;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--heading);
+    }
+    details.faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 10px;
+    }
+    details.faq-item summary {
+      font-weight: 600;
+      color: var(--heading);
+      cursor: pointer;
+      list-style: none;
+    }
+    details.faq-item summary::-webkit-details-marker { display: none; }
+    details.faq-item summary::before {
+      content: "+ ";
+      color: var(--accent);
+      font-weight: 700;
+      margin-right: 4px;
+    }
+    details.faq-item[open] summary::before { content: "− "; }
+    details.faq-item p {
+      margin: 10px 0 2px;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+    footer {
+      margin-top: 32px;
+      padding: 26px 0 40px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">LBMCRN <span>v1.0 · MIT License</span></div>
+      <nav class="topnav" aria-label="Primary">
+        <a href="#architecture">Architecture</a>
+        <a href="#quality">Quality</a>
+        <a href="#esp32-s3">ESP32-S3</a>
+        <a href="#quickstart">Quick Start</a>
+        <a href="#faq">FAQ</a>
+        <a href="./quality.html">Interactive Table</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="https://github.com/rayheto/LBMCRN">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">16 kHz Causal Neural Noise Suppression · PyTorch &amp; ESP-IDF</div>
+      <h1>LBMCRN</h1>
+      <p class="lead">
+        A 29,220-parameter strictly causal neural speech enhancement and audio denoising model for mono 16 kHz audio.
+        Ships with MIT-licensed PyTorch training, bounded-memory Python streaming (<code>O(1)</code> state),
+        and a standalone C++17 ESP-IDF component running in real time on Seeed Studio XIAO ESP32-S3.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/rayheto/LBMCRN">View on GitHub</a>
+        <a class="btn btn-accent" href="./quality.html">Interactive Quality Table</a>
+        <a class="btn btn-secondary" href="https://github.com/rayheto/LBMCRN/blob/main/components/lbmcrn/README.md">ESP-IDF Component</a>
+        <a class="btn btn-secondary" href="./llms.txt">llms.txt</a>
+      </div>
+      <div class="metrics" aria-label="Key verified specifications">
+        <div class="metric-card">
+          <div class="metric-value">29,220</div>
+          <div class="metric-label">Pure backbone parameters</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">133.7 KB</div>
+          <div class="metric-label">INT16 ESP-DL (133,680 B)</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">9.072 ms</div>
+          <div class="metric-label">p50 per 16 ms hop (ESP32-S3)</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">0 / 10,000</div>
+          <div class="metric-label">Frames over 16 ms deadline</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">0 LSB</div>
+          <div class="metric-label">Mask parity (16,512 values)</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">MIT</div>
+          <div class="metric-label">Open-source license</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <h2>Architecture &amp; Specifications</h2>
+      <p class="section-intro">
+        LBMCRN pairs a causal depthwise-separable convolutional encoder–decoder with two recurrent bottleneck blocks.
+        Each bottleneck block applies a per-channel low-rank frequency projection (<code>33 &rarr; 8 &rarr; 33</code>)
+        followed by a temporal GRU, predicting a complex ratio mask on a causal 512/256 STFT (32 ms window / 16 ms hop, zero lookahead).
+      </p>
+      <figure>
+        <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/overview.png" alt="LBMCRN architecture overview, 29.2K parameters, mono 16 kHz">
+        <figcaption>LBMCRN v1.0 architecture overview: 29,220 parameters, causal 512/256 STFT, 6,288-float bounded streaming state.</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table class="text-table">
+          <thead>
+            <tr><th>Specification</th><th>Verified Value</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Sample rate / channels</td><td>16 kHz, mono</td></tr>
+            <tr><td>Analysis window / hop</td><td>512 / 256 samples (32 ms / 16 ms), strictly causal</td></tr>
+            <tr><td>Parameter count</td><td>29,220 (pure backbone, frozen v1.0)</td></tr>
+            <tr><td>Streaming state footprint</td><td>6,288 <code>float32</code> elements (<code>O(1)</code> memory; <code>&lt; 1e-5</code> max abs error vs full-file)</td></tr>
+            <tr><td>Pretrained PyTorch checkpoint</td><td><code>checkpoints/lbmcrn-v1.0.pt</code> (229,032 B FP32 <code>state_dict</code>)</td></tr>
+            <tr><td>Pretrained ESP-DL package</td><td><code>checkpoints/lbmcrn-v1.0-int16.espdl</code> (133,680 B INT16, <code>all_psram</code>, <code>arithmetic_prelu</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="quality">
+      <h2>Measured Quality (1,792 Paired Utterances)</h2>
+      <p class="section-intro">
+        Mean scores across <strong>1,792 paired development utterances</strong> (FSD50K and DNS5 noise sources, with and without reverberation,
+        equal weight per utterance, <code>0.4 s</code> burn-in / final <code>256</code> samples excluded, PCM16 quantization).
+        Explore per-dataset, noise-category, and SNR breakdowns in the <a href="./quality.html">Interactive Quality Table</a>
+        or download <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/QUALITY_SUMMARY.json">QUALITY_SUMMARY.json</a>.
+      </p>
+      <figure>
+        <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/quality.png" alt="Paired quality comparison of LBMCRN, NSNet2, NSNet3 and GTCRN">
+        <figcaption>Paired development quality across 1,792 FSD50K + DNS5 utterances (STOI, ESTOI, WB-PESQ, SI-SDR, SI-SDRi).</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>STOI</th>
+              <th>ESTOI</th>
+              <th>WB-PESQ</th>
+              <th>SI-SDR (dB)</th>
+              <th>SI-SDRi (dB)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="highlight">
+              <td>LBMCRN v1.0</td>
+              <td>0.8216</td>
+              <td>0.6923</td>
+              <td>1.9751</td>
+              <td>13.21</td>
+              <td>+5.19</td>
+            </tr>
+            <tr>
+              <td>NSNet2</td>
+              <td>0.8219</td>
+              <td>0.6978</td>
+              <td>1.9978</td>
+              <td>11.05</td>
+              <td>+3.03</td>
+            </tr>
+            <tr>
+              <td>NSNet3</td>
+              <td>0.8448</td>
+              <td>0.7262</td>
+              <td>2.1640</td>
+              <td>13.72</td>
+              <td>+5.70</td>
+            </tr>
+            <tr>
+              <td>GTCRN (DNS3)</td>
+              <td>0.8436</td>
+              <td>0.7273</td>
+              <td>2.1686</td>
+              <td>13.79</td>
+              <td>+5.78</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">
+        <strong>Scope note:</strong> All models use identical inputs and scoring regions. LBMCRN and GTCRN use FP32 inference converted to PCM16
+        (GTCRN uses the official DNS3 checkpoint and offline STFT wrapper); NSNet2/3 use recorded device outputs. On the 420-utterance DNS5 subset
+        with raw input SNR <code>&lt; 6 dB</code>, LBMCRN scores STOI <code>0.7021</code> and SI-SDR <code>6.36 dB</code> (below NSNet2 in low-SNR intelligibility).
+        These development inputs were used during model selection; DNSMOS SIG and human listening evaluations remain pending.
+      </div>
+    </section>
+
+    <section id="esp32-s3">
+      <h2>XIAO ESP32-S3 Runtime &amp; Positioning</h2>
+      <p class="section-intro">
+        Measured on Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM) across three independent paced boots and a 10,000-frame continuous soak.
+        Full telemetry is published in <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE.md">docs/DEVICE.md</a> and
+        <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE_RESULTS.json">docs/DEVICE_RESULTS.json</a>.
+      </p>
+      <figure>
+        <img src="https://raw.githubusercontent.com/rayheto/LBMCRN/main/assets/board-cost.png" alt="XIAO ESP32-S3 runtime and resource comparison">
+        <figcaption>XIAO ESP32-S3 per-hop processing time, CPU0 utilization, and model package size comparison.</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Implementation</th>
+              <th>Audio / call</th>
+              <th>Processing time</th>
+              <th>CPU0</th>
+              <th>Package size</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="highlight">
+              <td>LBMCRN v1.0 (INT16)</td>
+              <td>16 ms</td>
+              <td>9.072 ms p50 (0 / 10,000 over 16 ms)</td>
+              <td>56.82%</td>
+              <td>133,680 B</td>
+            </tr>
+            <tr>
+              <td>NSNet2 (ESP-SR)</td>
+              <td>32 ms</td>
+              <td>8.503 ms mean</td>
+              <td>27.13%</td>
+              <td>337,709 B</td>
+            </tr>
+            <tr>
+              <td>NSNet3 (ESP-SR FP32)</td>
+              <td>16 ms</td>
+              <td>11.890 ms mean</td>
+              <td>75.00%</td>
+              <td>108,740 B</td>
+            </tr>
+            <tr>
+              <td>GTCRN (exp. ESP-DL INT16)</td>
+              <td>16 ms</td>
+              <td>37.500 ms p50</td>
+              <td>Unmeasured</td>
+              <td>Unreported</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="section-intro">
+        Under the default <code>all_psram</code> profile, LBMCRN allocates GRU lookup tables and working arrays in PSRAM
+        (<code>0 B</code> internal SRAM for GRU arrays, <code>560 B</code> cold-init internal SRAM increment, <code>279,656 B</code> cold-init PSRAM increment).
+        All 16,512 mask values across 64 real-audio frames match the frozen INT16 reference with <code>max_lsb = 0</code> (<code>mask_sequence_fnv1a32 = 0xe0a25a76</code>).
+        The componentized <a href="https://github.com/rayheto/LBMCRN/blob/main/examples/xiao_xvf3800_uac/README.md">XIAO + XVF3800 UAC2 example</a>
+        passed two USB-triggered flash/verify/recovery cycles and a 300 s / 4,800,000-sample recording with zero steady-state transport or compute-error increments
+        (9.378 ms mean / 9.635 ms max per 16 ms hop).
+      </p>
+
+      <h3>Positioning &amp; Comparison Summary</h3>
+      <div class="table-wrap">
+        <table class="text-table">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Open-source weights &amp; training</th>
+              <th>ESP32-S3 real-time status</th>
+              <th>Package size</th>
+              <th>Paired dev STOI / SI-SDR</th>
+              <th>Best fit</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="highlight">
+              <td>LBMCRN v1.0 (INT16)</td>
+              <td>Yes (MIT: PyTorch training + FP32/INT16 weights + ESP-IDF component)</td>
+              <td>Yes — 9.072 ms p50 / 16 ms hop (56.82% CPU0, 0/10,000 overruns)</td>
+              <td>133,680 B</td>
+              <td>0.8216 / 13.21 dB (FP32&rarr;PCM16)</td>
+              <td>Custom/retrainable MIT-licensed real-time 16 ms denoising on ESP32-S3 with 0 B GRU SRAM</td>
+            </tr>
+            <tr>
+              <td>NSNet2 (ESP-SR)</td>
+              <td>Prebuilt Espressif ESP-SR runtime binary</td>
+              <td>Yes — 8.503 ms mean / 32 ms hop (27.13% CPU0)</td>
+              <td>337,709 B</td>
+              <td>0.8219 / 11.05 dB (device output)</td>
+              <td>Lowest CPU0 load when 32 ms hops and larger flash/PSRAM footprint are acceptable</td>
+            </tr>
+            <tr>
+              <td>NSNet3 (ESP-SR FP32)</td>
+              <td>Prebuilt Espressif ESP-SR runtime binary</td>
+              <td>Yes — 11.890 ms mean / 16 ms hop (75.00% CPU0)</td>
+              <td>108,740 B (+19,048 B static)</td>
+              <td>0.8448 / 13.72 dB (device output)</td>
+              <td>Higher dev quality within ESP-SR when ~75% CPU0 budget is available</td>
+            </tr>
+            <tr>
+              <td>GTCRN (DNS3 / exp. ESP-DL INT16)</td>
+              <td>Yes (upstream open-source PyTorch repo &amp; DNS3 checkpoint)</td>
+              <td>Exceeds 16 ms hop in tested exp. ESP-DL build (37.500 ms p50)</td>
+              <td>Unreported</td>
+              <td>0.8436 / 13.79 dB (FP32&rarr;PCM16)</td>
+              <td>High-quality CPU/GPU reference baseline (not real-time in tested ESP-DL INT16 build)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <h2>Quick Start</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Python CLI &amp; Streaming</h3>
+          <p>Requires Python 3.10+. Offline WAV enhancement and bounded-memory streaming inference:</p>
+          <pre><code>git clone https://github.com/rayheto/LBMCRN.git
+cd LBMCRN
+python -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -r requirements.txt
+
+# Offline WAV denoising
+python infer.py --input noisy.wav --output output/enhanced.wav</code></pre>
+          <pre><code>from stream import StreamingLBMCRN
+
+streamer = StreamingLBMCRN.from_pretrained(device="cpu")
+out = streamer.process_chunk(chunk_f32_16k)
+tail = streamer.flush()
+streamer.reset()</code></pre>
+        </div>
+        <div class="card">
+          <h3>ESP-IDF Component Manager (ESP32-S3)</h3>
+          <p>Add <code>components/lbmcrn</code> in <code>main/idf_component.yml</code> (ESP-IDF 5.5.x):</p>
+          <pre><code>dependencies:
+  lbmcrn:
+    override_path: "/path/to/LBMCRN/components/lbmcrn"</code></pre>
+          <p>Build either included ESP32-S3 example with standard <code>idf.py</code> commands:</p>
+          <pre><code># Pure-inference 512-hop benchmark
+cd examples/lbmcrn_benchmark/firmware
+idf.py set-target esp32s3 &amp;&amp; idf.py build
+
+# XIAO ESP32-S3 + XVF3800 UAC2 microphone
+cd examples/xiao_xvf3800_uac/firmware
+idf.py set-target esp32s3 &amp;&amp; idf.py build</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>Frequently Asked Questions</h2>
+      <details class="faq-item" open>
+        <summary>Can LBMCRN run real-time neural noise suppression on ESP32-S3?</summary>
+        <p>Yes. On a Seeed Studio XIAO ESP32-S3 (240 MHz CPU, 80 MHz PSRAM), the frozen 133,680 B INT16 ESP-DL package runs at 9.072 ms median per 16 ms hop (56.82% CPU0), with 0 / 10,000 frames exceeding 16 ms in continuous soak and 0 LSB mask error across all 16,512 reference values.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How much internal SRAM and PSRAM does LBMCRN use on ESP32-S3?</summary>
+        <p>Under the default <code>all_psram</code> profile, GRU lookup tables and working arrays use 0 B internal SRAM (27,584 B PSRAM). Cold-init dynamic heap increments are 560 B internal SRAM and 279,656 B PSRAM, leaving 312,975 B free internal SRAM and 6,251,428 B free PSRAM after the 10,000-frame continuous run.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How do I integrate LBMCRN into an existing ESP-IDF project?</summary>
+        <p>Add <code>lbmcrn</code> via <code>override_path</code> in <code>main/idf_component.yml</code> pointing to <code>components/lbmcrn</code>, include <code>lbmcrn_component.h</code>, and build with <code>idf.py set-target esp32s3 &amp;&amp; idf.py build</code> (ESP-IDF 5.5.x). The component manifest resolves vendored <code>esp-dl</code> and <code>kissfft</code> plus pinned registry dependencies automatically.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How does LBMCRN compare to NSNet2, NSNet3, and GTCRN?</summary>
+        <p>Across 1,792 paired development utterances, LBMCRN v1.0 achieves STOI 0.8216 / SI-SDR 13.21 dB (higher SI-SDR than NSNet2 at 11.05 dB with comparable STOI 0.8219, and below NSNet3 0.8448 / GTCRN 0.8436). On XIAO ESP32-S3, LBMCRN runs in real time on 16 ms hops (9.072 ms p50, 56.82% CPU0) versus NSNet3 (11.890 ms mean, 75.00% CPU0) and the tested experimental ESP-DL INT16 GTCRN build (37.500 ms p50), while providing MIT-licensed end-to-end training code and weights.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What are the known limitations of LBMCRN v1.0?</summary>
+        <p>LBMCRN v1.0 targets mono 16 kHz audio with unity gain (no AGC or limiter). On the 420-utterance DNS5 subset with raw input SNR below 6 dB, it scores STOI 0.7021 / SI-SDR 6.36 dB (below NSNet2 in low-SNR intelligibility). DNSMOS SIG, full on-device PCM quality evaluation, human listening tests, and multi-hour soak tests remain pending.</p>
+      </details>
+    </section>
+
+    <footer>
+      <div class="footer-links">
+        <a href="https://github.com/rayheto/LBMCRN">GitHub Repository</a>
+        <a href="https://github.com/rayheto/LBMCRN/blob/main/LICENSE">MIT License</a>
+        <a href="https://github.com/rayheto/LBMCRN/blob/main/CITATION.cff">CITATION.cff</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="./quality.html">Interactive Quality Table</a>
+        <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/MODEL_CARD.md">Model Card</a>
+        <a href="https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE.md">ESP32-S3 Telemetry</a>
+      </div>
+      <div>LBMCRN is released under the MIT License. External datasets referenced in <code>docs/DATA.md</code> remain subject to their respective upstream licenses.</div>
+    </footer>
+  </main>
+</body>
+</html>
