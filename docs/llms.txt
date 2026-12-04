@@ -1,0 +1,67 @@
+# LBMCRN
+
+> Real-time 16 kHz causal neural noise suppression and speech enhancement model (29,220 parameters, 133,680 B INT16 ESP-DL package, 9.072 ms median per 16 ms hop on ESP32-S3). MIT licensed, end-to-end open-source PyTorch training + streaming Python + standalone C++17 ESP-IDF component.
+
+## Key Verified Specifications
+
+- **Architecture**: Causal depthwise-separable convolutional encoder–decoder with two low-rank frequency-mixing (`33 -> 8 -> 33`) and temporal GRU bottleneck blocks predicting a complex ratio mask.
+- **Parameter count**: `29,220` (frozen v1.0 pure backbone).
+- **Audio format**: `16 kHz` mono, causal `512`-sample window / `256`-sample hop (`32 ms` / `16 ms`), zero lookahead.
+- **Pretrained artifacts** (SHA-256 verified via `checkpoints/manifest.json`):
+  - `checkpoints/lbmcrn-v1.0.pt`: `229,032 B` PyTorch FP32 `state_dict` (`strict=True`, `weights_only=True`).
+  - `checkpoints/lbmcrn-v1.0-int16.espdl`: `133,680 B` ESP-DL INT16 package (`all_psram`, channel-expanded `arithmetic_prelu`).
+- **Python streaming (`StreamingLBMCRN`)**: Constant `6,288` `float32` state elements (`O(1)` memory); matches full-file causal inference within `< 1e-5` max absolute error across arbitrary chunk sizes.
+- **XIAO ESP32-S3 runtime** (240 MHz CPU, 80 MHz PSRAM, `all_psram` profile):
+  - Latency: `9.072 ms` median per `16 ms` hop across 3 paced boots (`9.109 ms` highest p99, `9.615 ms` max); `0 / 10,000` frames exceeding `16 ms` in continuous soak (`9.071 / 9.108 / 9.585 ms` p50/p99/max).
+  - CPU utilization: `56.82%` CPU0 (`56.816%` measured RTOS idle runtime), `0.120%` CPU1.
+  - Memory: `0 B` internal SRAM for GRU arrays (`27,584 B` PSRAM); `560 B` cold-init dynamic internal SRAM increment; `279,656 B` cold-init dynamic PSRAM increment; `312,975 B` free internal SRAM and `6,251,428 B` free PSRAM after continuous run.
+  - Integer parity: `0` LSB max error and zero mismatches across all `16,512` mask values (`64` real-audio frames, `mask_sequence_fnv1a32 = 0xe0a25a76`).
+  - End-to-end UAC2 example (`examples/xiao_xvf3800_uac`): passed two USB-triggered flash/verify/recovery cycles and a 300 s / 4,800,000-sample recording with zero steady-state transport or compute-error increments (`9.378 ms` mean / `9.635 ms` max per `16 ms` hop).
+- **Paired development quality** (1,792 utterances, FSD50K + DNS5, noisy and reverberant, `0.4 s` burn-in, final `256` samples excluded, PCM16):
+  - LBMCRN v1.0 (FP32 -> PCM16): STOI `0.8216`, ESTOI `0.6923`, WB-PESQ `1.9751`, SI-SDR `13.21 dB`, SI-SDRi `+5.19 dB`.
+  - NSNet2 (ESP-SR device output): STOI `0.8219`, ESTOI `0.6978`, WB-PESQ `1.9978`, SI-SDR `11.05 dB`, SI-SDRi `+3.03 dB`.
+  - NSNet3 (ESP-SR device output): STOI `0.8448`, ESTOI `0.7262`, WB-PESQ `2.1640`, SI-SDR `13.72 dB`, SI-SDRi `+5.70 dB`.
+  - GTCRN (official DNS3 FP32 -> PCM16): STOI `0.8436`, ESTOI `0.7273`, WB-PESQ `2.1686`, SI-SDR `13.79 dB`, SI-SDRi `+5.78 dB`.
+- **License**: MIT (external datasets referenced in `docs/DATA.md` remain under their upstream licenses).
+
+## ESP-IDF Integration
+
+Add the standalone C++17 component (`components/lbmcrn`) via the ESP-IDF Component Manager in `main/idf_component.yml` (ESP-IDF 5.5.x, `esp32s3`):
+
+```yaml
+dependencies:
+  lbmcrn:
+    override_path: "/path/to/LBMCRN/components/lbmcrn"
+```
+
+Standard build commands for the included ESP-IDF examples:
+
+```sh
+cd examples/lbmcrn_benchmark/firmware && idf.py set-target esp32s3 && idf.py build
+cd examples/xiao_xvf3800_uac/firmware && idf.py set-target esp32s3 && idf.py build
+```
+
+## Canonical Documentation Links
+
+- [Project Landing Page](https://rayheto.github.io/LBMCRN/): Overview, architecture, benchmarks, and quick start.
+- [Interactive Quality Table](https://rayheto.github.io/LBMCRN/quality.html): Filterable 1,792-utterance comparison by dataset, noise category, reverberation, and input SNR.
+- [Repository README](https://github.com/rayheto/LBMCRN/blob/main/README.md): Full overview, Python CLI/streaming API, ESP32-S3 telemetry, and training/evaluation commands.
+- [Model Card](https://github.com/rayheto/LBMCRN/blob/main/docs/MODEL_CARD.md): Frozen v1.0 provenance, development scores, runtime, and scope.
+- [Edge Telemetry (XIAO ESP32-S3)](https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE.md): Latency, CPU0/CPU1, SRAM/PSRAM, numerical validation, and baseline comparison.
+- [Raw Quality Summary JSON](https://github.com/rayheto/LBMCRN/blob/main/docs/QUALITY_SUMMARY.json): Machine-readable paired development metrics.
+- [Raw Device Results JSON](https://github.com/rayheto/LBMCRN/blob/main/docs/DEVICE_RESULTS.json): Machine-readable XIAO ESP32-S3 telemetry and SHA-256 hashes.
+- [Embedded C++17 Component Guide](https://github.com/rayheto/LBMCRN/blob/main/components/lbmcrn/README.md): ESP-IDF Component Manager integration, C++17 API, Kconfig, and resource contract.
+- [Pure-Inference Benchmark Example](https://github.com/rayheto/LBMCRN/blob/main/examples/lbmcrn_benchmark/README.md): Minimal ESP-IDF 5.5.x 512-hop determinism and isolation benchmark.
+- [XIAO ESP32-S3 + XVF3800 UAC2 Example](https://github.com/rayheto/LBMCRN/blob/main/examples/xiao_xvf3800_uac/README.md): End-to-end I2S-to-TinyUSB UAC2 USB microphone deployment.
+- [Python Streaming API](https://github.com/rayheto/LBMCRN/blob/main/stream/README.md): Frame/chunk API, state footprint, and flush/reset semantics.
+- [Data Pipeline](https://github.com/rayheto/LBMCRN/blob/main/docs/DATA.md): Dataset registry, license boundaries, and anti-leakage rules.
+- [Training Guide](https://github.com/rayheto/LBMCRN/blob/main/docs/TRAINING.md): Masked loss (`0.6 s / 480`), scratch/finetune/resume modes.
+- [Evaluation Protocol](https://github.com/rayheto/LBMCRN/blob/main/docs/EVALUATION.md): Frozen `0.4 s / 256` PCM16 protocol and SHA-256 row caching.
+- [Citation Metadata (CITATION.cff)](https://github.com/rayheto/LBMCRN/blob/main/CITATION.cff): CFF 1.2.0 citation record.
+
+## Verified Limitations & Scope
+
+- **Single-channel 16 kHz scope**: Mono 16 kHz PCM16 input/output with unity gain (no AGC, makeup gain, or limiter).
+- **Low-SNR DNS5 intelligibility**: On the 420-utterance DNS5 subset with raw input SNR `< 6 dB`, LBMCRN v1.0 scores STOI `0.7021`, ESTOI `0.5028`, WB-PESQ `1.4128`, and SI-SDR `6.36 dB`, which remains below NSNet2 in low-SNR intelligibility.
+- **Pending evaluations**: The 1,792-utterance development set was used during model selection; DNSMOS SIG, full on-device PCM quality evaluation, human listening tests, and multi-hour soak testing remain pending.
+- **Timing definition**: The `16 ms` hop is the analysis frame period; reported processing time (`9.072 ms` p50) excludes I2S/USB transport and is distinct from end-to-end acoustic latency.
