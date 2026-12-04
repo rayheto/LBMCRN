@@ -10,39 +10,57 @@ evidence over UART.
 
 ```text
 examples/lbmcrn_benchmark/
-  build.sh                  ESP-IDF wrapper (r5 recipe)
+  build.sh                  optional convenience wrapper around idf.py
   firmware/
-    CMakeLists.txt          project + complete r5 CAP2_* switches
+    CMakeLists.txt          standard minimal ESP-IDF project file
     partitions.csv          app at 0x10000, models at 0x610000
-    sdkconfig               ESP-IDF 5.5.5, octal PSRAM @80 MHz, -O2
-    dependencies.lock       resolved registry dependencies
-    main/                   benchmark source and component manifest
+    sdkconfig.defaults      ESP-IDF 5.5.5, esp32s3, octal PSRAM @80 MHz, -O2
+    main/
+      CMakeLists.txt        main component registration and dump-toggle wiring
+      Kconfig.projbuild     LBMCRN Benchmark Configuration menu (dump toggles)
+      idf_component.yml     Component Manager dependency on components/lbmcrn
+      main.cpp              benchmark driver
   host/reference.py         deterministic test-vector / StreamingLBMCRN helper
 ```
 
-The vendored ESP-DL, kissfft and the LBMCRN component live at the repository
-root under `components/`; this example discovers them through
-`EXTRA_COMPONENT_DIRS`.
+`firmware/main/idf_component.yml` depends on `lbmcrn` via `override_path: "../../../../components/lbmcrn"`.
+The ESP-IDF Component Manager resolves `components/lbmcrn` together with its
+private vendored dependencies (`components/esp-dl`, `components/kissfft`) and
+pinned public registry dependencies (`espressif/dl_fft`, `espressif/esp_new_jpeg`,
+`espressif/cmake_utilities`) automatically—no `EXTRA_COMPONENT_DIRS` is needed.
 
 ## Build
 
-Use ESP-IDF 5.5.x. Source `export.sh`, then from the repository root:
+Use ESP-IDF 5.5.x. Source `export.sh`, then build with the standard ESP-IDF
+workflow:
+
+```sh
+cd examples/lbmcrn_benchmark/firmware
+idf.py set-target esp32s3
+idf.py build
+```
+
+A clean ESP-IDF 5.5.5 build completes with zero warnings and zero errors,
+producing `firmware/build/lbmcrn_benchmark.bin` (1,056,112 B / `0x101D70`;
+144 B smaller than the pre-standardization 1,056,256 B baseline because the
+redundant legacy `CAP2_GRU_INTERNAL` macro and project-level `CAP2_BUILD_DESC`
+string are no longer injected).
+
+The `build.sh` convenience wrapper is also kept for out-of-tree builds
+(defaulting to `examples/lbmcrn_benchmark/build`, or `LBMCRN_BUILD_DIR`):
 
 ```sh
 bash examples/lbmcrn_benchmark/build.sh build
 ```
 
-A clean ESP-IDF 5.5.5 build completes with zero errors and produces
-`build/lbmcrn_benchmark.bin` (1,056,256 B / `0x101E00` in the verified build).
-The default build directory is `examples/lbmcrn_benchmark/build`; set
-`LBMCRN_BUILD_DIR` to use another directory.
-
-The project applies the accepted r5 recipe: `release` mode, `all_psram` GRU
-placement (`CAP2_GRU_LUT_PSRAM=1`, `CAP2_GRU_HOT_PSRAM=1`), shared GRU LUTs,
-batched GRU tiles, hardware quantisation, tiled transpose, inline concat, view
-transpose, grouped mix GEMV, unpacked time-FC weights, the branchless LUT getter
-and the allocation audit. The same flags are visible in the component compile
-command.
+All 13 frozen `r5` kernel and GRU placement options (`all_psram` GRU placement,
+shared GRU LUTs, batched GRU tiles, hardware quantisation, tiled transpose,
+inline concat, view transpose, grouped mix GEMV, unpacked time-FC weights,
+branchless LUT getter, and allocation audit) are provided automatically by
+[`components/lbmcrn/Kconfig`](../../components/lbmcrn/Kconfig) and can be
+inspected or overridden via `idf.py menuconfig` under **LBMCRN Audio Denoiser**
+or in `firmware/sdkconfig.defaults`. Benchmark-specific UART dump toggles live
+under **LBMCRN Benchmark Configuration** (`firmware/main/Kconfig.projbuild`).
 
 ## Provisioning and run
 
@@ -57,11 +75,11 @@ Write the application and the frozen package, then monitor over UART:
 
 ```sh
 python -m esptool --chip esp32s3 -p <PORT> -b 921600 write_flash \
-  0x0      examples/lbmcrn_benchmark/build/bootloader/bootloader.bin \
-  0x8000   examples/lbmcrn_benchmark/build/partition_table/partition-table.bin \
-  0x10000  examples/lbmcrn_benchmark/build/lbmcrn_benchmark.bin \
+  0x0      examples/lbmcrn_benchmark/firmware/build/bootloader/bootloader.bin \
+  0x8000   examples/lbmcrn_benchmark/firmware/build/partition_table/partition-table.bin \
+  0x10000  examples/lbmcrn_benchmark/firmware/build/lbmcrn_benchmark.bin \
   0x610000 checkpoints/lbmcrn-v1.0-int16.espdl
-idf.py -C examples/lbmcrn_benchmark/firmware -B examples/lbmcrn_benchmark/build monitor
+idf.py -C examples/lbmcrn_benchmark/firmware monitor
 ```
 
 The model artifact is 133,680 B with SHA-256
@@ -178,7 +196,18 @@ The benchmark prints a compact evidence set by default:
 - `phase1_pcm_samples=131072`, `phase1_pcm_fnv1a32` and `phase1_pcm_peak`;
 - the input `phase1_input_fnv1a32`, which must match the host vector.
 
-For value-level comparison, build with the optional dumps:
+For value-level comparison, enable **Dump 64x258 INT16 mask codes over UART**
+(`CONFIG_LBMCRN_BENCH_DUMP_MASK=y`) and/or **Dump phase-1 PCM16 output over
+UART** (`CONFIG_LBMCRN_BENCH_DUMP_PCM=y`) via `idf.py menuconfig` (under
+**LBMCRN Benchmark Configuration**) or `sdkconfig.defaults`, or pass the
+backward-compatible CMake flags directly:
+
+```sh
+cd examples/lbmcrn_benchmark/firmware
+idf.py -DLBMCRN_BENCH_DUMP_MASK=1 -DLBMCRN_BENCH_DUMP_PCM=1 build
+```
+
+Or using `build.sh`:
 
 ```sh
 LBMCRN_BENCH_DUMP_MASK=1 LBMCRN_BENCH_DUMP_PCM=1 \
@@ -236,10 +265,10 @@ a captured device log/dump with `--verify-device`.
 
 ## Verification status
 
-- ESP-IDF 5.5.5 clean build: zero errors, application 1,056,256 B
-  (`0x101E00`); the mask+PCM dump build is 1,056,432 B (`0x101EB0`).
-- Host component contract suite: 3/3 passing (O2 zero-allocation and
-  ASan/UBSan).
+- ESP-IDF 5.5.5 clean build: zero warnings, zero errors, application 1,056,112 B
+  (`0x101D70`); the mask+PCM dump build is 1,056,288 B (`0x101E20`).
+- Host component contract suite: 5/5 passing (layout, manifest/Kconfig,
+  benchmark standardization, O2 zero-allocation and ASan/UBSan).
 - On-device clean and dump runs completed on 2026-12-03 with the results above:
   deterministic output, zero heap drift, zero over-deadline hops, reset replay
   and dual-instance isolation passing, and mask/PCM digests matching between

@@ -1,0 +1,20 @@
+menu "LBMCRN Benchmark Configuration"
+
+    config LBMCRN_BENCH_DUMP_MASK
+        bool "Dump 64x258 INT16 mask codes over UART"
+        default n
+        help
+            Print MASK_DUMP_BEGIN/END (64 x 258 hex int16 values in canonical
+            real-then-imaginary order) after phase 1 for value-level parity
+            verification against reference/bench_mask_ref_64x258.npy.
+            Does not affect the measured real-time inference path.
+
+    config LBMCRN_BENCH_DUMP_PCM
+        bool "Dump phase-1 PCM16 output over UART"
+        default n
+        help
+            Print PCM_DUMP_BEGIN/END (131,072 hex int16 values) after phase 1
+            for offline comparison against the host float32 reference.
+            Does not affect the measured real-time inference path.
+
+endmenu

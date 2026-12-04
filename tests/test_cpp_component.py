@@ -534,6 +534,41 @@ class TestCppComponentContract(unittest.TestCase):
         ):
             self.assertIn(symbol, kconfig)
 
+    def test_benchmark_example_idf_standardization(self) -> None:
+        bench_fw = ROOT / "examples" / "lbmcrn_benchmark" / "firmware"
+        bench_manifest = bench_fw / "main" / "idf_component.yml"
+        bench_cmake = bench_fw / "CMakeLists.txt"
+        bench_kconfig = bench_fw / "main" / "Kconfig.projbuild"
+        bench_defaults = bench_fw / "sdkconfig.defaults"
+
+        self.assertTrue(bench_manifest.is_file(), "benchmark main/idf_component.yml missing")
+        manifest = bench_manifest.read_text(encoding="utf-8")
+        self.assertIn('idf: ">=5.5,<6.0"', manifest)
+        self.assertIn("lbmcrn:", manifest)
+        self.assertIn('override_path: "../../../../components/lbmcrn"', manifest)
+        for transitive_dep in (
+            "espressif/dl_fft",
+            "espressif/esp_new_jpeg",
+            "espressif/cmake_utilities",
+        ):
+            self.assertNotIn(transitive_dep, manifest)
+
+        self.assertTrue(bench_cmake.is_file(), "benchmark firmware/CMakeLists.txt missing")
+        cmake = bench_cmake.read_text(encoding="utf-8")
+        self.assertIn("project(lbmcrn_benchmark)", cmake)
+        self.assertNotIn("EXTRA_COMPONENT_DIRS", cmake)
+        self.assertNotIn("CAP2_", cmake)
+
+        self.assertTrue(bench_kconfig.is_file(), "benchmark main/Kconfig.projbuild missing")
+        kconfig = bench_kconfig.read_text(encoding="utf-8")
+        self.assertIn('menu "LBMCRN Benchmark Configuration"', kconfig)
+        self.assertIn("config LBMCRN_BENCH_DUMP_MASK", kconfig)
+        self.assertIn("config LBMCRN_BENCH_DUMP_PCM", kconfig)
+
+        self.assertTrue(bench_defaults.is_file(), "benchmark firmware/sdkconfig.defaults missing")
+        defaults = bench_defaults.read_text(encoding="utf-8")
+        self.assertIn('CONFIG_IDF_TARGET="esp32s3"', defaults)
+
     def _compile_and_run(self, extra_flags: list[str], defines: list[str], exe_name: str) -> str:
         with tempfile.TemporaryDirectory() as td:
             tdp = Path(td)
@@ -607,6 +642,7 @@ class TestCppComponentContract(unittest.TestCase):
                     str(exe),
                 ],
                 capture_output=True,
+                check=False,
                 text=True,
             )
             if build.returncode != 0 and "libasan" in build.stderr.lower():
