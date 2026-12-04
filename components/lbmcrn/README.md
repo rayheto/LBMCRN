@@ -11,13 +11,47 @@ so a consumer only needs `lbmcrn_component.h` and the component link target.
 ```text
 components/
   lbmcrn/
-    CMakeLists.txt          if(IDF_TARGET) target backend / host contract backend
+    CMakeLists.txt          if(IDF_TARGET) target backend + Kconfig r5 macros / host backend
+    Kconfig                 GRU placement, r5 kernel switches, build mode, window source
+    idf_component.yml       ESP-IDF Component Manager manifest (v0.1.0, esp32s3)
     include/lbmcrn_component.h
     src/espdl_backend.cpp   ESP-IDF + ESP-DL INT16 backend
     src/host_reference.cpp  host contract/reference backend (no model)
     src/lbmcrn_pcm16.h      clip(rint(float64(y) * 32768)) conversion
     src/window_ref.h        frozen sqrt-Hann analysis window
 ```
+
+## ESP-IDF Component Manager integration
+
+Consumer projects only need a minimal top-level `CMakeLists.txt` and an
+`override_path` entry in `main/idf_component.yml` (no `EXTRA_COMPONENT_DIRS`
+or manual `CAP2_*` build flags required):
+
+```yaml
+# main/idf_component.yml
+dependencies:
+  lbmcrn:
+    override_path: "/path/to/LBMCRN/components/lbmcrn"
+```
+
+```cmake
+# main/CMakeLists.txt
+idf_component_register(SRCS "main.cpp" INCLUDE_DIRS "." REQUIRES lbmcrn)
+```
+
+`components/lbmcrn/idf_component.yml` pulls in the sibling vendored `esp-dl`
+and `kissfft` components plus the pinned registry dependencies
+(`espressif/dl_fft` `0.8.0`, `espressif/esp_new_jpeg` `1.0.2`,
+`espressif/cmake_utilities` `1.4.1`).
+
+All frozen v1.0 r5 kernel and memory-placement switches are configured via
+`idf.py menuconfig` under **Component config → LBMCRN Audio Denoiser**
+(`components/lbmcrn/Kconfig`), defaulting to the hardware-accepted `all_psram`
+r5 recipe (`CAP2_GRU_LUT_PSRAM=1`, `CAP2_GRU_HOT_PSRAM=1`,
+`CAP2_GRU_SHARED_LUT=1`, `CAP2_GRU_BATCH=1`, `CAP2_GRU_TILE=8`,
+`CAP2_FAST_QUANT=1`, `CAP2_FAST_TRANSPOSE=1`, `CAP2_VIEW_TRANSPOSE=1`,
+`CAP2_CONCAT_FAST=1`, `CAP2_TIMEFC_UNPACK=1`, `CAP2_LUT_FAST=1`,
+`CAP2_MIX_GEMV=2`, `CAP2_MEM_AUDIT=1`).
 
 ## API
 

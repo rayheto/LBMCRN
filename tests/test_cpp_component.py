@@ -31,6 +31,8 @@ SRC_DIR = COMP_DIR / "src"
 SRC_FILE = SRC_DIR / "host_reference.cpp"
 HDR_FILE = INC_DIR / "lbmcrn_component.h"
 CMAKE_FILE = COMP_DIR / "CMakeLists.txt"
+MANIFEST_FILE = COMP_DIR / "idf_component.yml"
+KCONFIG_FILE = COMP_DIR / "Kconfig"
 
 FORBIDDEN_INCLUDES = (
     "driver/i2s",
@@ -499,6 +501,38 @@ class TestCppComponentContract(unittest.TestCase):
                 for forbidden in FORBIDDEN_INCLUDES:
                     self.assertNotIn(forbidden, line, f"{forbidden!r} included by {path}: {line}")
         self.assertGreaterEqual(scanned, 4)
+
+    def test_idf_component_manifest_and_kconfig(self) -> None:
+        self.assertTrue(MANIFEST_FILE.is_file(), "components/lbmcrn/idf_component.yml missing")
+        manifest = MANIFEST_FILE.read_text(encoding="utf-8")
+        self.assertIn('version: "0.1.0"', manifest)
+        self.assertIn("esp32s3", manifest)
+        self.assertIn('override_path: "../esp-dl"', manifest)
+        self.assertIn('override_path: "../kissfft"', manifest)
+        self.assertIn('espressif/dl_fft: "0.8.0"', manifest)
+        self.assertIn('espressif/esp_new_jpeg: "1.0.2"', manifest)
+        self.assertIn('espressif/cmake_utilities: "1.4.1"', manifest)
+
+        self.assertTrue(KCONFIG_FILE.is_file(), "components/lbmcrn/Kconfig missing")
+        kconfig = KCONFIG_FILE.read_text(encoding="utf-8")
+        self.assertIn('menu "LBMCRN Audio Denoiser"', kconfig)
+        self.assertIn("default LBMCRN_GRU_MEM_ALL_PSRAM", kconfig)
+        for symbol in (
+            "LBMCRN_GRU_SHARED_LUT",
+            "LBMCRN_GRU_BATCH",
+            "LBMCRN_GRU_TILE",
+            "LBMCRN_FAST_QUANT",
+            "LBMCRN_FAST_TRANSPOSE",
+            "LBMCRN_VIEW_TRANSPOSE",
+            "LBMCRN_CONCAT_FAST",
+            "LBMCRN_TIMEFC_UNPACK",
+            "LBMCRN_LUT_FAST",
+            "LBMCRN_MIX_GEMV",
+            "LBMCRN_MEM_AUDIT",
+            "LBMCRN_BUILD_MODE",
+            "LBMCRN_WINDOW_SOURCE",
+        ):
+            self.assertIn(symbol, kconfig)
 
     def _compile_and_run(self, extra_flags: list[str], defines: list[str], exe_name: str) -> str:
         with tempfile.TemporaryDirectory() as td:

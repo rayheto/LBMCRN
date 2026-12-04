@@ -1,0 +1,16 @@
+version: "0.1.0"
+description: "Standalone C++17 inference component for the frozen LBMCRN v1.0 INT16 audio denoiser (16 kHz mono, 256-sample hop)."
+license: "MIT"
+targets:
+  - esp32s3
+dependencies:
+  idf: ">=5.5,<6.0"
+  esp-dl:
+    override_path: "../esp-dl"
+  kissfft:
+    override_path: "../kissfft"
+  # Pin ESP-DL's public registry dependencies to the exact versions validated
+  # by the frozen LBMCRN v1.0 r5 build.
+  espressif/dl_fft: "0.8.0"
+  espressif/esp_new_jpeg: "1.0.2"
+  espressif/cmake_utilities: "1.4.1"
