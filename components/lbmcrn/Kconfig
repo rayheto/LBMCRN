@@ -1,0 +1,134 @@
+menu "LBMCRN Audio Denoiser"
+
+    choice LBMCRN_GRU_MEM_PROFILE
+        prompt "GRU memory placement profile"
+        default LBMCRN_GRU_MEM_ALL_PSRAM
+        help
+            Select where ESP-DL places GRU lookup tables and working arrays.
+            The frozen LBMCRN v1.0 release recipe uses all_psram.
+
+        config LBMCRN_GRU_MEM_ALL_PSRAM
+            bool "All PSRAM (frozen v1.0 default)"
+            help
+                Place shared sigmoid/tanh LUTs and GRU hot working arrays in
+                external PSRAM (CAP2_GRU_LUT_PSRAM=1, CAP2_GRU_HOT_PSRAM=1).
+
+        config LBMCRN_GRU_MEM_LUT_PSRAM
+            bool "LUT in PSRAM, hot arrays in internal SRAM"
+            help
+                Place shared sigmoid/tanh LUTs in external PSRAM and keep hot
+                GRU working arrays in internal SRAM (CAP2_GRU_LUT_PSRAM=1).
+
+        config LBMCRN_GRU_MEM_INTERNAL
+            bool "Internal SRAM (legacy)"
+            help
+                Keep GRU lookup tables and working arrays in internal SRAM
+                (CAP2_GRU_INTERNAL=1).
+    endchoice
+
+    menu "r5 Kernel Optimizations"
+
+        config LBMCRN_GRU_SHARED_LUT
+            bool "Share identical GRU sigmoid/tanh LUTs"
+            default y
+            help
+                Enables CAP2_GRU_SHARED_LUT=1 so GRU nodes with identical gate
+                exponents share a single lookup table.
+
+        config LBMCRN_GRU_BATCH
+            bool "Batch GRU subbands per native matmul tile"
+            default y
+            help
+                Enables CAP2_GRU_BATCH=1 to process multiple GRU subband
+                streams per tile.
+
+        config LBMCRN_GRU_TILE
+            int "GRU subbands per batch tile"
+            range 4 32
+            default 8
+            help
+                Sets CAP2_GRU_TILE (valid values in the r5 kernel: 4, 8, 16, 32).
+                The frozen v1.0 recipe uses 8.
+
+        config LBMCRN_FAST_QUANT
+            bool "Fast input quantisation (hardware floor + exact reciprocal)"
+            default y
+            help
+                Enables CAP2_FAST_QUANT=1 in write_quant.
+
+        config LBMCRN_FAST_TRANSPOSE
+            bool "Tiled int16 swap transpose"
+            default y
+            help
+                Enables CAP2_FAST_TRANSPOSE=1 for int16 layout transposes.
+
+        config LBMCRN_VIEW_TRANSPOSE
+            bool "Copy/gather transposes that only move size-1 axes"
+            default y
+            help
+                Enables CAP2_VIEW_TRANSPOSE=1.
+
+        config LBMCRN_CONCAT_FAST
+            bool "Inline 1/2-element concat copies"
+            default y
+            help
+                Enables CAP2_CONCAT_FAST=1.
+
+        config LBMCRN_TIMEFC_UNPACK
+            bool "Unpack time_fc weights and use native GEMM"
+            default y
+            help
+                Enables CAP2_TIMEFC_UNPACK=1.
+
+        config LBMCRN_LUT_FAST
+            bool "Branchless clamped GRU LUT getter"
+            default y
+            help
+                Enables CAP2_LUT_FAST=1.
+
+        config LBMCRN_MIX_GEMV
+            int "Grouped mix MatMul GEMV level (0=off, 1=v1, 2=r5 default)"
+            range 0 2
+            default 2
+            help
+                Sets CAP2_MIX_GEMV when non-zero. The frozen v1.0 r5 recipe
+                uses 2.
+
+        config LBMCRN_MEM_AUDIT
+            bool "Enable one-time ESP-DL allocation audit"
+            default y
+            help
+                Enables CAP2_MEM_AUDIT=1.
+
+    endmenu
+
+    choice LBMCRN_BUILD_MODE
+        prompt "Diagnostic build mode"
+        default LBMCRN_BUILD_MODE_RELEASE
+        help
+            Select diagnostic instrumentation level for LBMCRN / ESP-DL.
+
+        config LBMCRN_BUILD_MODE_RELEASE
+            bool "Release (no tracing)"
+
+        config LBMCRN_BUILD_MODE_TIMING
+            bool "Timing (per-node and per-GRU cycle accounting)"
+
+        config LBMCRN_BUILD_MODE_CAPTURE
+            bool "Capture (per-stage tensor snapshots)"
+    endchoice
+
+    choice LBMCRN_WINDOW_SOURCE
+        prompt "Analysis window source"
+        default LBMCRN_WINDOW_FROZEN
+        help
+            Select the 512-sample sqrt-Hann analysis window coefficients.
+
+        config LBMCRN_WINDOW_FROZEN
+            bool "Frozen PyTorch reference window (default)"
+
+        config LBMCRN_WINDOW_COMPUTED
+            bool "Legacy computed double-cosine window"
+    endchoice
+
+endmenu
