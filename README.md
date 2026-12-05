@@ -208,7 +208,11 @@ Summary grounded in the paired 1,792-utterance development comparison and XIAO E
 
 ## Training & Evaluation
 
-The repository includes an offline-reproducible data, training, and evaluation pipeline (no external audio archives are bundled):
+The repository ships a reproducible data, training, and evaluation pipeline. External audio archives are **not** bundled; download public corpora under their upstream licenses or point the importers at your own audio.
+
+### Offline Smoke Check
+
+No external audio is needed. This generates a deterministic synthetic DSP package that verifies pipeline plumbing only — it is **not** natural-speech quality proof:
 
 ```bash
 # 1. Build a deterministic offline DSP smoke dataset (pipeline verification only)
@@ -232,6 +236,60 @@ Run the full unit test suite:
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+### Real-Data Preparation & Public Baseline Training
+
+Four steps take you from downloaded natural speech and noise to a trained public baseline or a finetune of the released weights. See [`docs/DATA.md`](docs/DATA.md) for the dataset registry and license boundaries, [`docs/TRAINING.md`](docs/TRAINING.md) for mode separation and checkpoint details, and [`docs/EVALUATION.md`](docs/EVALUATION.md) for the evaluation protocol.
+
+**1. Inspect the public dataset registry.** The `public_small_scale` track supports LibriSpeech `dev-clean` / `test-clean`, ESC-50 noise, and OpenSLR SLR28 RIRs; any local corpus also works when laid out as `<root>/<entity_id>/*.wav` (16 kHz mono).
+
+```bash
+python -m data.prepare registry --track public_small_scale
+```
+
+**2. Import local audio and freeze leakage-safe splits.** `--mode online-mix` stores compact frozen source pools with a `frozen_splits.json` and synthesizes 6.6 s training segments on demand, so you do not materialize hundreds of thousands of WAV files. `--rir-dir` adds reverb; `--exclusion-json` enforces the blacklist.
+
+```bash
+python -m data.prepare import-local \
+  --mode online-mix \
+  --speech-dir path/to/speech \
+  --noise-dir path/to/noise \
+  --output-dir path/to/prepared_6p6s \
+  --segment-seconds 6.6 \
+  --seed 43
+
+python -m data.prepare verify --manifest path/to/prepared_6p6s/frozen_splits.json
+```
+
+**3. Train the public baseline from scratch, or finetune from frozen v1.0.** `configs/public_baseline.json` is a self-contained public recipe that needs no private teacher or reference checkpoint. Add `--mode finetune --parent-checkpoint checkpoints/lbmcrn-v1.0.pt` to start from the released weights; `--resume <run_dir>/last.pt` restores the full optimizer, scheduler, RNG, sampler cursor, and exposure clocks for exact continuation.
+
+```bash
+# Train the baseline from scratch
+python -m training.trainer \
+  --config configs/public_baseline.json \
+  --data-dir path/to/prepared_6p6s \
+  --output-dir runs/public_baseline \
+  --device auto
+
+# Or finetune from the frozen v1.0 weights
+python -m training.trainer \
+  --config configs/public_baseline.json \
+  --data-dir path/to/prepared_6p6s \
+  --output-dir runs/public_baseline_finetune \
+  --mode finetune \
+  --parent-checkpoint checkpoints/lbmcrn-v1.0.pt \
+  --device auto
+
+# Resume any run exactly from its latest full checkpoint
+python -m training.trainer \
+  --config configs/public_baseline.json \
+  --data-dir path/to/prepared_6p6s \
+  --output-dir runs/public_baseline \
+  --resume runs/public_baseline/last.pt \
+  --device auto
+```
+
+**4. Evaluate the result independently.** Baseline and finetune outputs are new checkpoints and must be scored on their own frozen `dev` / `test` splits; they must not be conflated with the frozen release weights in `checkpoints/lbmcrn-v1.0.pt`. See [`docs/EVALUATION.md`](docs/EVALUATION.md) for the frozen `0.4 s / 256` PCM16 protocol and metric tooling.
 
 ### Documentation
 
