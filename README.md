@@ -18,6 +18,8 @@
 
 <p align="center">
   <a href="https://rayheto.github.io/LBMCRN/">Project Page</a> ·
+  <a href="https://huggingface.co/duplicater/LBMCRN-v1.0">Hugging Face Model</a> ·
+  <a href="https://huggingface.co/spaces/duplicater/LBMCRN-v1.0-demo">Live Browser Demo</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#offline-inference">Offline Inference</a> ·
@@ -61,6 +63,8 @@ Frozen v1.0 weights and SHA-256 digests are included in [`checkpoints/`](checkpo
 | `checkpoints/lbmcrn-v1.0-int16.espdl` | ESP-DL INT16 | 133,680 B | XIAO ESP32-S3 (`all_psram`, channel-expanded `arithmetic_prelu`) |
 
 See [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) for model provenance and evaluation scope.
+
+Hosted on Hugging Face: [duplicater/LBMCRN-v1.0](https://huggingface.co/duplicater/LBMCRN-v1.0). To try it without installing anything, open the [Live Browser Demo](https://huggingface.co/spaces/duplicater/LBMCRN-v1.0-demo): 117 KB of pure JavaScript runs inference locally in the browser, and audio is never uploaded to a server.
 
 ## Installation
 

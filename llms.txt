@@ -44,6 +44,8 @@ cd examples/xiao_xvf3800_uac/firmware && idf.py set-target esp32s3 && idf.py bui
 ## Canonical Documentation Links
 
 - [Project Landing Page](https://rayheto.github.io/LBMCRN/): Overview, architecture, benchmarks, and quick start.
+- [Hugging Face Model](https://huggingface.co/duplicater/LBMCRN-v1.0): Model card, weights, and files.
+- [Live Browser Demo](https://huggingface.co/spaces/duplicater/LBMCRN-v1.0-demo): Zero-backend browser demo; 117 KB of pure JavaScript runs inference locally and audio is not uploaded to a server.
 - [Interactive Quality Table](https://rayheto.github.io/LBMCRN/quality.html): Filterable 1,792-utterance comparison by dataset, noise category, reverberation, and input SNR.
 - [Repository README](https://github.com/rayheto/LBMCRN/blob/main/README.md): Full overview, Python CLI/streaming API, ESP32-S3 telemetry, and training/evaluation commands.
 - [Model Card](https://github.com/rayheto/LBMCRN/blob/main/docs/MODEL_CARD.md): Frozen v1.0 provenance, development scores, runtime, and scope.
