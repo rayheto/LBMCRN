@@ -114,6 +114,212 @@ def compute_si_sdr_db(est: np.ndarray, ref: np.ndarray, eps: float = 1e-8) -> fl
     )
 
 
+def _as_finite_1d(x: Any, name: str) -> np.ndarray:
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError(f"{name} must be a 1-D waveform, got shape {arr.shape}")
+    if arr.size == 0:
+        raise ValueError(f"{name} must not be empty")
+    if not np.isfinite(arr).all():
+        raise ValueError(f"{name} contains NaN or infinity")
+    return arr
+
+
+def _fft_cross_correlation(a: np.ndarray, b: np.ndarray, nfft: int) -> np.ndarray:
+    """Return the linear cross-correlation c[d] = sum_n a[n + d] b[n] on a circular buffer.
+
+    ``nfft`` must be large enough that no linear lag wraps around, i.e.
+    ``nfft >= len(a) + max_lag``. The returned array is indexed modulo ``nfft``:
+    c[d % nfft] == c[d] for every lag used by the caller.
+    """
+    fa = np.fft.rfft(a, nfft)
+    fb = np.fft.rfft(b, nfft)
+    return np.fft.irfft(fa * np.conj(fb), nfft)
+
+
+def _block_toeplitz(xi: np.ndarray, xj: np.ndarray, length: int, nfft: int) -> np.ndarray:
+    """Build one Toeplitz block of the BSSEval Gram matrix for a pair of references.
+
+    Column ``k`` is ``x`` delayed by ``k`` samples. For delays ``k`` (rows)
+    and ``l`` (columns) the Gram entry is
+    ``sum_n xi[n + l - k] * xj[n]``, i.e. the cross-correlation at lag ``l - k``.
+    """
+    corr = _fft_cross_correlation(xi, xj, nfft)
+    lags = np.arange(length)[None, :] - np.arange(length)[:, None]
+    return corr[lags % nfft]
+
+
+def _apply_fir_bank(filters: np.ndarray, refs: list[np.ndarray], length: int, nfft: int) -> np.ndarray:
+    """Apply one length-``length`` FIR per reference and sum the outputs (full convolution)."""
+    total = None
+    for idx, ref in enumerate(refs):
+        taps = filters[idx * length : (idx + 1) * length]
+        spectrum = np.fft.rfft(ref, nfft) * np.fft.rfft(taps, nfft)
+        conv = np.fft.irfft(spectrum, nfft)[: ref.shape[0] + length - 1]
+        total = conv if total is None else total + conv
+    assert total is not None
+    return total
+
+
+def _energy(x: np.ndarray) -> float:
+    return float(np.dot(x, x))
+
+
+def _ratio_db(numerator_energy: float, denominator_energy: float) -> float | None:
+    """Return 10*log10(num/den), or None when either energy is numerically zero."""
+    if numerator_energy <= 0.0 or denominator_energy <= 0.0:
+        return None
+    return float(10.0 * math.log10(numerator_energy / denominator_energy))
+
+
+def compute_orthogonal_decomposition(
+    est: np.ndarray,
+    clean_ref: np.ndarray,
+    noise_ref: np.ndarray | None = None,
+    interf_ref: np.ndarray | None = None,
+    filter_length: int = 512,
+    eps: float = 1e-12,
+) -> dict[str, float | None]:
+    """Fast BSSEval orthogonal-projection decomposition of an estimate.
+
+    Implements the standard BSSEval decomposition (Vincent et al., 2006, and the
+    ``mir_eval`` implementation used by the NTT papers arXiv:2404.14860v1 and
+    arXiv:2311.11599v1) with causal FIR filters of ``filter_length`` taps:
+
+    * ``target`` = projection onto the delayed clean-reference subspace ``P_s``
+    * ``interference`` = ``P_(s,i) est - P_s est`` (only when ``interf_ref`` is
+      supplied and non-zero)
+    * ``noise`` = ``P_(s,i,n) est - P_(s,i) est`` (only when ``noise_ref`` is
+      supplied and non-zero)
+    * ``artifact`` = ``est - P_(s,i,n) est``
+    * ``SDR = E(target) / E(est - target)``
+    * ``SIR = E(target) / E(interference)``
+    * ``SNR = E(target + interference) / E(noise)``
+    * ``SAR = E(target + interference + noise) / E(artifact)``
+
+    These are exactly Eqs. (12)-(15) of arXiv:2404.14860v1 (and the decomposition
+    of arXiv:2311.11599v1): ``est = target + interference + noise + artifact``,
+    with the four components mutually orthogonal.
+
+    The Gram matrix and right-hand sides are built from FFT cross-correlations
+    (``O(T log T)``) and a small block-Toeplitz solve (``O((k*L)^3)``); no
+    ``T x L`` dense matrix is ever allocated. ``eps`` is a small ridge added to
+    the Toeplitz diagonal to keep near-collinear or silent frames well posed.
+
+    Behaviour by scenario:
+
+    * ``clean_ref`` all zero (noise-only) -> every metric is ``None``.
+    * no noise / interference -> ``sdr_db`` and ``sar_db`` (equal), other keys
+      ``None``.
+    * noise only -> ``sdr_db``, ``snr_db``, ``sar_db``; ``sir_db`` ``None``.
+    * interference (with or without noise) -> all four metrics.
+
+    Returns a dict with exactly the keys ``sdr_db``, ``sir_db``, ``snr_db`` and
+    ``sar_db`` (values are floats or ``None``; never NaN).
+    """
+    est_f = _as_finite_1d(est, "est")
+    clean_f = _as_finite_1d(clean_ref, "clean_ref")
+    if est_f.shape != clean_f.shape:
+        raise ValueError(f"Shape mismatch: est {est_f.shape} != clean_ref {clean_f.shape}")
+    length = int(filter_length)
+    if length < 1:
+        raise ValueError(f"filter_length must be >= 1, got {length}")
+    eps = float(eps)
+    if eps < 0.0:
+        raise ValueError(f"eps must be non-negative, got {eps}")
+
+    noise_f: np.ndarray | None = None
+    if noise_ref is not None:
+        noise_f = _as_finite_1d(noise_ref, "noise_ref")
+        if noise_f.shape != est_f.shape:
+            raise ValueError(f"Shape mismatch: est {est_f.shape} != noise_ref {noise_f.shape}")
+    interf_f: np.ndarray | None = None
+    if interf_ref is not None:
+        interf_f = _as_finite_1d(interf_ref, "interf_ref")
+        if interf_f.shape != est_f.shape:
+            raise ValueError(f"Shape mismatch: est {est_f.shape} != interf_ref {interf_f.shape}")
+
+    empty = {"sdr_db": None, "sir_db": None, "snr_db": None, "sar_db": None}
+    if _energy(clean_f) == 0.0:
+        return dict(empty)
+
+    has_noise = noise_f is not None and _energy(noise_f) > 0.0
+    has_interf = interf_f is not None and _energy(interf_f) > 0.0
+
+    refs: list[np.ndarray] = [clean_f]
+    if has_interf:
+        assert interf_f is not None
+        refs.append(interf_f)
+    if has_noise:
+        assert noise_f is not None
+        refs.append(noise_f)
+
+    total_samples = est_f.shape[0]
+    nfft = 1
+    while nfft < total_samples + length:
+        nfft <<= 1
+
+    n_refs = len(refs)
+    cols = n_refs * length
+    gram = np.zeros((cols, cols), dtype=np.float64)
+    for i, ref_i in enumerate(refs):
+        for j, ref_j in enumerate(refs):
+            gram[i * length : (i + 1) * length, j * length : (j + 1) * length] = _block_toeplitz(
+                ref_i, ref_j, length, nfft
+            )
+    rhs = np.zeros(cols, dtype=np.float64)
+    for i, ref in enumerate(refs):
+        corr = _fft_cross_correlation(est_f, ref, nfft)
+        rhs[i * length : (i + 1) * length] = corr[:length]
+    if eps > 0.0:
+        gram = gram + eps * np.eye(cols, dtype=np.float64)
+
+    def _project(n_blocks: int) -> np.ndarray:
+        size = n_blocks * length
+        if size == cols:
+            taps = np.linalg.solve(gram, rhs)
+        else:
+            taps = np.linalg.solve(gram[:size, :size], rhs[:size])
+        return _apply_fir_bank(taps, refs[:n_blocks], length, nfft)[:total_samples]
+
+    target = _project(1)
+    response = est_f - target
+    sdr_db = _ratio_db(_energy(target), _energy(response))
+
+    sir_db: float | None = None
+    snr_db: float | None = None
+    sar_db: float | None = None
+
+    if has_interf:
+        target_plus_interf = _project(2)
+        interference = target_plus_interf - target
+        sir_db = _ratio_db(_energy(target), _energy(interference))
+        if has_noise:
+            projected_all = _project(n_refs)
+            noise_component = projected_all - target_plus_interf
+            artifact = est_f - projected_all
+            snr_db = _ratio_db(_energy(target_plus_interf), _energy(noise_component))
+            sar_db = _ratio_db(_energy(projected_all), _energy(artifact))
+        else:
+            artifact = est_f - target_plus_interf
+            sar_db = _ratio_db(_energy(target_plus_interf), _energy(artifact))
+    elif has_noise:
+        projected_all = _project(n_refs)
+        noise_component = projected_all - target
+        artifact = est_f - projected_all
+        snr_db = _ratio_db(_energy(target), _energy(noise_component))
+        sar_db = _ratio_db(_energy(projected_all), _energy(artifact))
+    else:
+        sar_db = sdr_db
+
+    return {
+        "sdr_db": sdr_db,
+        "sir_db": sir_db,
+        "snr_db": snr_db,
+        "sar_db": sar_db,
+    }
+
+
 def bin_snr_1db(snr_db: float) -> int:
     """Map raw SNR (dB) to its 1 dB integer bin via floor(SNR + 0.5)."""
     return int(math.floor(float(snr_db) + 0.5))
