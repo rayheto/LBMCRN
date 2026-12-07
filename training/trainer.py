@@ -20,6 +20,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from _backbone import NS3STNet
+from evaluation.metrics import compute_orthogonal_decomposition, compute_si_sdr_db
+from training.asr_perceptual import SUPPORTED_SSL_BACKENDS, FrozenSSLFeatureLoss
 from training.dataset import (
     PairedAudioDataset,
     ResumableOrderSampler,
@@ -27,6 +29,8 @@ from training.dataset import (
     seed_worker,
 )
 from training.losses import (
+    ASRSELoss,
+    DEFAULT_ASR_SE_CONFIG,
     MIN_VALID_SAMPLES,
     SAMPLE_RATE,
     TRAIN_BURN_IN_SAMPLES,
@@ -38,6 +42,9 @@ from training.losses import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VALID_MODES = ("scratch", "finetune", "resume")
+VALID_LOSS_MODES = ("legacy", "asr_se")
+VALID_REVERB_TARGET_MODES = ("rev_speech", "early_50ms")
+DEV_METRIC_KEYS = ("si_sdr_db", "sdr_db", "snr_db", "sar_db", "output_rms_ratio")
 REQUIRED_FINETUNE_RESETS = frozenset({"optimizer", "scheduler", "step", "exposure_clock"})
 CHECKPOINT_SCHEMA_VERSION = "m2-checkpoint-v1"
 SUMMARY_SCHEMA_VERSION = "m2-train-summary-v1"
@@ -202,6 +209,68 @@ def validate_training_config(cfg: dict[str, Any]) -> dict[str, Any]:
     if num_workers < 0:
         raise ValueError(f"num_workers must be >= 0, got {num_workers}")
 
+    loss_mode = str(cfg.get("loss_mode", "legacy"))
+    if loss_mode not in VALID_LOSS_MODES:
+        raise ValueError(
+            f"Invalid loss_mode {loss_mode!r}; expected one of {VALID_LOSS_MODES}"
+        )
+    asr_se_cfg: dict[str, Any] = {}
+    if cfg.get("asr_se") is not None:
+        if not isinstance(cfg["asr_se"], dict):
+            raise ValueError("asr_se config must be a dict")
+        asr_se_cfg.update(cfg["asr_se"])
+    for key, default_value in DEFAULT_ASR_SE_CONFIG.items():
+        if key in cfg:
+            asr_se_cfg[key] = cfg[key]
+        else:
+            asr_se_cfg.setdefault(key, default_value)
+    reverb_target_mode = str(asr_se_cfg["reverb_target_mode"])
+    if reverb_target_mode not in VALID_REVERB_TARGET_MODES:
+        raise ValueError(
+            f"reverb_target_mode must be one of {VALID_REVERB_TARGET_MODES}, "
+            f"got {reverb_target_mode!r}"
+        )
+    ab_sdr_filter_length = int(asr_se_cfg["ab_sdr_filter_length"])
+    if ab_sdr_filter_length not in (1, 2):
+        raise ValueError(
+            f"ab_sdr_filter_length must be 1 or 2, got {ab_sdr_filter_length}"
+        )
+    for weight_key in (
+        "alpha_default",
+        "alpha_low_snr",
+        "scale_weight",
+        "fbank_weight",
+        "clean_id_weight",
+        "clean_mask_weight",
+        "noise_only_weight",
+    ):
+        if float(asr_se_cfg[weight_key]) < 0.0:
+            raise ValueError(
+                f"{weight_key} must be non-negative, got {asr_se_cfg[weight_key]}"
+            )
+
+    ssl_cfg_raw = cfg.get("perceptual_ssl")
+    ssl_cfg: dict[str, Any] | None = None
+    if ssl_cfg_raw is not None:
+        if not isinstance(ssl_cfg_raw, dict):
+            raise ValueError("perceptual_ssl config must be a dict")
+        ssl_cfg = dict(ssl_cfg_raw)
+        ssl_backend = str(ssl_cfg.get("backend", "mock"))
+        if ssl_backend not in SUPPORTED_SSL_BACKENDS:
+            raise ValueError(
+                f"Unsupported perceptual_ssl backend {ssl_backend!r}; "
+                f"expected one of {SUPPORTED_SSL_BACKENDS}"
+            )
+        if float(ssl_cfg.get("weight", 0.0)) < 0.0:
+            raise ValueError("perceptual_ssl weight must be non-negative")
+        if "layers" in ssl_cfg and not isinstance(ssl_cfg["layers"], (list, tuple)):
+            raise ValueError("perceptual_ssl layers must be a list of ints")
+    dev_sar_filter_length = int(cfg.get("dev_sar_filter_length", 512))
+    if dev_sar_filter_length < 1:
+        raise ValueError(
+            f"dev_sar_filter_length must be >= 1, got {dev_sar_filter_length}"
+        )
+
     parent_ckpt = cfg.get("parent_checkpoint")
     parent_sha = cfg.get("parent_checkpoint_sha256")
     resume_ckpt = cfg.get("resume_checkpoint")
@@ -280,6 +349,19 @@ def validate_training_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "reset_items": sorted(set(reset_items)) if mode == "finetune" else [],
         "resume_checkpoint": str(resume_ckpt) if resume_ckpt is not None else None,
     }
+    # Preserve the exact legacy resolved-config surface (and config_sha256) unless the
+    # caller opts into the ASR-SE pipeline.
+    if (
+        "loss_mode" in cfg
+        or "asr_se" in cfg
+        or any(key in cfg for key in DEFAULT_ASR_SE_CONFIG)
+    ):
+        resolved["loss_mode"] = loss_mode
+        resolved["asr_se"] = asr_se_cfg
+    if ssl_cfg is not None:
+        resolved["perceptual_ssl"] = ssl_cfg
+    if "dev_sar_filter_length" in cfg:
+        resolved["dev_sar_filter_length"] = dev_sar_filter_length
     return resolved
 
 
@@ -321,6 +403,127 @@ def verify_tbptt_isolation(
             )
 
 
+def _scene_batch(batch: dict[str, Any], device: torch.device) -> dict[str, Any]:
+    """Move a collated scene batch to ``device`` and normalise Python metadata."""
+    scene: dict[str, Any] = {}
+    for key in (
+        "mix",
+        "clean",
+        "noise",
+        "rev_speech",
+        "early_rev_speech",
+        "late_rev_speech",
+    ):
+        if key in batch:
+            scene[key] = batch[key].to(device)
+    scene["scenario"] = [str(s) for s in batch["scenario"]]
+    scene["snr_db"] = [float(v) for v in batch["snr_db"]]
+    return scene
+
+
+def _select_ssl_reference(
+    scene: dict[str, Any], reverb_target_mode: str
+) -> torch.Tensor:
+    """Reference waveform per scenario for frozen-SSL distillation."""
+    reference = scene["clean"].clone()
+    reverb_idx = [
+        i for i, scenario in enumerate(scene["scenario"]) if scenario == "reverb"
+    ]
+    if reverb_idx:
+        key = (
+            "early_rev_speech"
+            if reverb_target_mode == "early_50ms"
+            else "rev_speech"
+        )
+        if key in scene:
+            reference[reverb_idx] = scene[key][reverb_idx]
+    return reference
+
+
+def _accumulate_dev_metrics(
+    pred: torch.Tensor,
+    batch: dict[str, Any],
+    *,
+    burn_in_samples: int,
+    tail_exclude_samples: int,
+    filter_length: int,
+    reverb_target_mode: str,
+    accum: dict[str, list[float]],
+    rms_ratios: list[float],
+) -> None:
+    """Accumulate per-utterance BSSEval / SI-SDR / gain-drift metrics on valid slices."""
+    valid = slice(
+        burn_in_samples, int(pred.shape[-1]) - tail_exclude_samples
+    )
+    pred_np_all = pred.detach().cpu().float().numpy().astype(np.float64)
+    for idx, scenario_raw in enumerate(batch["scenario"]):
+        scenario = str(scenario_raw)
+        pred_np = pred_np_all[idx, valid]
+        clean_np = (
+            batch["clean"][idx].detach().cpu().float().numpy().astype(np.float64)[valid]
+        )
+        noise_np = (
+            batch["noise"][idx].detach().cpu().float().numpy().astype(np.float64)[valid]
+            if "noise" in batch
+            else np.zeros_like(clean_np)
+        )
+        if scenario == "reverb":
+            if reverb_target_mode == "early_50ms":
+                ref_np = (
+                    batch["early_rev_speech"][idx]
+                    .detach()
+                    .cpu()
+                    .float()
+                    .numpy()
+                    .astype(np.float64)[valid]
+                )
+                interf_np: np.ndarray | None = (
+                    batch["late_rev_speech"][idx]
+                    .detach()
+                    .cpu()
+                    .float()
+                    .numpy()
+                    .astype(np.float64)[valid]
+                )
+            else:
+                ref_np = (
+                    batch["rev_speech"][idx]
+                    .detach()
+                    .cpu()
+                    .float()
+                    .numpy()
+                    .astype(np.float64)[valid]
+                )
+                interf_np = None
+        else:
+            ref_np = clean_np
+            interf_np = None
+
+        if scenario in ("noisy", "pause_onset", "reverb") and float(
+            np.dot(ref_np, ref_np)
+        ) > 0.0:
+            result = compute_orthogonal_decomposition(
+                pred_np,
+                ref_np,
+                noise_ref=noise_np,
+                interf_ref=interf_np,
+                filter_length=filter_length,
+            )
+            for key in ("sdr_db", "snr_db", "sar_db"):
+                value = result.get(key)
+                if value is not None and math.isfinite(float(value)):
+                    accum[key].append(float(value))
+            si_sdr = compute_si_sdr_db(pred_np, ref_np)
+            if math.isfinite(si_sdr):
+                accum["si_sdr_db"].append(float(si_sdr))
+
+        if scenario != "noise_only":
+            target_rms = float(np.sqrt(np.mean(ref_np.astype(np.float64) ** 2)))
+            if target_rms > 1e-6:
+                pred_rms = float(np.sqrt(np.mean(pred_np.astype(np.float64) ** 2)))
+                rms_ratios.append(pred_rms / target_rms)
+
+
 def _evaluate_dev_split(
     model: NS3STNet,
     dev_dataset: PairedAudioDataset,
@@ -331,11 +534,19 @@ def _evaluate_dev_split(
     tail_exclude_samples: int,
     low_snr_weight: float,
     stft_weight: float,
-) -> float:
+    criterion: torch.nn.Module | None = None,
+    ssl_loss: torch.nn.Module | None = None,
+    ssl_weight: float = 0.0,
+    reverb_target_mode: str = "rev_speech",
+    collect_metrics: bool = False,
+    dev_sar_filter_length: int = 512,
+) -> float | tuple[float, dict[str, float]]:
     was_training = model.training
     model.eval()
     loader = DataLoader(dev_dataset, batch_size=batch_size, shuffle=False, num_workers=0)
     losses: list[float] = []
+    accum: dict[str, list[float]] = {key: [] for key in DEV_METRIC_KEYS[:-1]}
+    rms_ratios: list[float] = []
     with torch.no_grad():
         for batch in loader:
             mix = batch["mix"].to(device)
@@ -344,19 +555,51 @@ def _evaluate_dev_split(
             spec = model.dsp.analysis(mix)
             enh, _ = model(spec)
             pred = model.dsp.render(enh, length=int(mix.shape[-1]))
-            loss, _ = compute_masked_loss(
-                pred,
-                target,
-                snrs,
-                burn_in_samples=burn_in_samples,
-                tail_exclude_samples=tail_exclude_samples,
-                low_snr_weight=low_snr_weight,
-                stft_weight=stft_weight,
-            )
+            if criterion is None:
+                loss, _ = compute_masked_loss(
+                    pred,
+                    target,
+                    snrs,
+                    burn_in_samples=burn_in_samples,
+                    tail_exclude_samples=tail_exclude_samples,
+                    low_snr_weight=low_snr_weight,
+                    stft_weight=stft_weight,
+                )
+            else:
+                scene = _scene_batch(batch, device)
+                loss, _ = criterion(pred.float(), scene)
+                if ssl_loss is not None and ssl_weight > 0.0:
+                    reference = _select_ssl_reference(scene, reverb_target_mode)
+                    loss = loss + ssl_weight * ssl_loss(
+                        pred.float(), reference, scene["scenario"]
+                    )
             losses.append(float(loss.item()))
+            if collect_metrics:
+                _accumulate_dev_metrics(
+                    pred,
+                    batch,
+                    burn_in_samples=burn_in_samples,
+                    tail_exclude_samples=tail_exclude_samples,
+                    filter_length=dev_sar_filter_length,
+                    reverb_target_mode=reverb_target_mode,
+                    accum=accum,
+                    rms_ratios=rms_ratios,
+                )
     if was_training:
         model.train()
-    return float(sum(losses) / max(len(losses), 1))
+    val_loss = float(sum(losses) / max(len(losses), 1))
+    if not collect_metrics:
+        return val_loss
+    metrics: dict[str, float] = {}
+    for key in DEV_METRIC_KEYS[:-1]:
+        values = accum[key]
+        metrics[f"dev_{key}"] = (
+            float(sum(values) / len(values)) if values else float("nan")
+        )
+    metrics["dev_output_rms_ratio"] = (
+        float(sum(rms_ratios) / len(rms_ratios)) if rms_ratios else float("nan")
+    )
+    return val_loss, metrics
 
 
 def _load_existing_best_metric(best_path: Path) -> float:
@@ -397,6 +640,22 @@ def train(
     torch.manual_seed(seed)
     if dev_obj.type == "cuda":
         torch.cuda.manual_seed_all(seed)
+
+    loss_mode = str(cfg.get("loss_mode", "legacy"))
+    criterion: torch.nn.Module | None = None
+    ssl_loss: torch.nn.Module | None = None
+    ssl_weight = 0.0
+    reverb_target_mode = str(
+        (cfg.get("asr_se") or {}).get("reverb_target_mode", "rev_speech")
+    )
+    dev_sar_filter_length = int(cfg.get("dev_sar_filter_length", 512))
+    if loss_mode == "asr_se":
+        criterion = ASRSELoss(cfg.get("asr_se") or {}).to(dev_obj)
+        ssl_cfg = dict(cfg.get("perceptual_ssl") or {})
+        ssl_weight = float(ssl_cfg.pop("weight", 0.0))
+        if ssl_weight > 0.0:
+            ssl_loss = FrozenSSLFeatureLoss(**ssl_cfg).to(dev_obj)
+    collect_dev_metrics = loss_mode == "asr_se"
 
     train_ds = PairedAudioDataset(
         data_path,
@@ -618,15 +877,28 @@ def train(
             spec = model.dsp.analysis(mix)
             enh, _ = model(spec)
             pred = model.dsp.render(enh, length=seq_len)
-            loss, active_units = compute_masked_loss(
-                pred,
-                target,
-                snrs,
-                burn_in_samples=cfg["burn_in_samples"],
-                tail_exclude_samples=cfg["tail_exclude_samples"],
-                low_snr_weight=cfg["low_snr_weight"],
-                stft_weight=cfg["stft_weight"],
-            )
+            if criterion is None:
+                loss, active_units = compute_masked_loss(
+                    pred,
+                    target,
+                    snrs,
+                    burn_in_samples=cfg["burn_in_samples"],
+                    tail_exclude_samples=cfg["tail_exclude_samples"],
+                    low_snr_weight=cfg["low_snr_weight"],
+                    stft_weight=cfg["stft_weight"],
+                )
+            else:
+                scene = _scene_batch(batch, dev_obj)
+                loss, active_units = criterion(pred.float(), scene)
+                if ssl_loss is not None and ssl_weight > 0.0:
+                    reference = _select_ssl_reference(scene, reverb_target_mode)
+                    ssl_term = ssl_loss(
+                        pred.float(), reference, scene["scenario"]
+                    )
+                    loss = loss + ssl_weight * ssl_term
+                    active_units["perceptual_ssl"] = float(
+                        ssl_term.detach().item()
+                    )
 
         if not torch.isfinite(loss):
             stop_reason = f"non_finite_loss_step_{step_idx + 1}"
@@ -682,8 +954,8 @@ def train(
             mid_np = np.random.get_state()
             mid_torch = torch.get_rng_state()
             mid_cuda = torch.cuda.get_rng_state_all() if dev_obj.type == "cuda" else None
-            mid_val = (
-                _evaluate_dev_split(
+            if dev_ds is not None:
+                mid_result = _evaluate_dev_split(
                     model,
                     dev_ds,
                     device=dev_obj,
@@ -692,10 +964,20 @@ def train(
                     tail_exclude_samples=cfg["tail_exclude_samples"],
                     low_snr_weight=cfg["low_snr_weight"],
                     stft_weight=cfg["stft_weight"],
+                    criterion=criterion,
+                    ssl_loss=ssl_loss,
+                    ssl_weight=ssl_weight,
+                    reverb_target_mode=reverb_target_mode,
+                    collect_metrics=collect_dev_metrics,
+                    dev_sar_filter_length=dev_sar_filter_length,
                 )
-                if dev_ds is not None
-                else float(step_record["loss"])
-            )
+                if collect_dev_metrics:
+                    mid_val, mid_metrics = mid_result
+                else:
+                    mid_val, mid_metrics = float(mid_result), {}
+            else:
+                mid_val = float(step_record["loss"])
+                mid_metrics = {}
             mid_improved = math.isfinite(mid_val) and mid_val < best_metric
             if mid_improved:
                 best_metric = mid_val
@@ -709,6 +991,7 @@ def train(
                     "val_loss": mid_val,
                     "best_metric": best_metric,
                     "best_updated": mid_improved,
+                    **mid_metrics,
                 },
             )
             mid_payload = _make_checkpoint_payload(
@@ -742,8 +1025,9 @@ def train(
 
     # Evaluate dev split to decide whether best.pt improves (never overwrite historical best otherwise)
     t_val_start = time.monotonic()
+    dev_metrics: dict[str, float] = {}
     if dev_ds is not None:
-        val_loss = _evaluate_dev_split(
+        val_result = _evaluate_dev_split(
             model,
             dev_ds,
             device=dev_obj,
@@ -752,7 +1036,17 @@ def train(
             tail_exclude_samples=cfg["tail_exclude_samples"],
             low_snr_weight=cfg["low_snr_weight"],
             stft_weight=cfg["stft_weight"],
+            criterion=criterion,
+            ssl_loss=ssl_loss,
+            ssl_weight=ssl_weight,
+            reverb_target_mode=reverb_target_mode,
+            collect_metrics=collect_dev_metrics,
+            dev_sar_filter_length=dev_sar_filter_length,
         )
+        if collect_dev_metrics:
+            val_loss, dev_metrics = val_result
+        else:
+            val_loss = float(val_result)
     else:
         val_loss = float(step_logs[-1]["loss"]) if step_logs else float("inf")
     last_val_elapsed_s = round(time.monotonic() - t_val_start, 4)
@@ -773,6 +1067,7 @@ def train(
             "val_elapsed_s": last_val_elapsed_s,
             "best_metric": best_metric,
             "best_updated": best_updated,
+            **dev_metrics,
         },
     )
 
@@ -807,6 +1102,7 @@ def train(
         "active_units": agg_activity,
         "last_val_loss": val_loss,
         "last_val_elapsed_s": last_val_elapsed_s,
+        "last_dev_metrics": dev_metrics,
         "best_metric": best_metric,
         "best_metric_name": "dev_masked_loss",
         "best_updated": best_updated_any,

@@ -28,6 +28,17 @@ def _sha256_file(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _fit_waveform(wave: np.ndarray, seq_len: int, offset: int = 0) -> np.ndarray:
+    """Deterministically crop or right-zero-pad a single waveform to exact seq_len."""
+    n = int(wave.size)
+    if n >= seq_len:
+        start = min(max(int(offset), 0), n - seq_len)
+        return np.ascontiguousarray(wave[start : start + seq_len], dtype=np.float32).copy()
+    out = np.zeros(seq_len, dtype=np.float32)
+    out[:n] = np.asarray(wave, dtype=np.float32)
+    return out
+
+
 def _fit_waveform_pair(
     mix: np.ndarray,
     clean: np.ndarray,
@@ -142,6 +153,18 @@ class PairedAudioDataset(Dataset[dict[str, Any]]):
             mix_arr, clean_arr = _fit_waveform_pair(
                 sample["mix"], sample["clean"], self.seq_len, offset=self.crop_offset
             )
+            noise_arr = _fit_waveform(
+                sample["noise"], self.seq_len, offset=self.crop_offset
+            )
+            rev_arr = _fit_waveform(
+                sample["rev_speech"], self.seq_len, offset=self.crop_offset
+            )
+            early_arr = _fit_waveform(
+                sample["early_rev_speech"], self.seq_len, offset=self.crop_offset
+            )
+            late_arr = _fit_waveform(
+                sample["late_rev_speech"], self.seq_len, offset=self.crop_offset
+            )
             snr_raw = sample.get("snr_db")
             snr_db = float(snr_raw) if snr_raw is not None else float("nan")
             return {
@@ -150,6 +173,10 @@ class PairedAudioDataset(Dataset[dict[str, Any]]):
                 "scenario": str(sample["scenario"]),
                 "mix": torch.from_numpy(mix_arr),
                 "clean": torch.from_numpy(clean_arr),
+                "noise": torch.from_numpy(noise_arr),
+                "rev_speech": torch.from_numpy(rev_arr),
+                "early_rev_speech": torch.from_numpy(early_arr),
+                "late_rev_speech": torch.from_numpy(late_arr),
                 "snr_db": snr_db,
             }
 
@@ -176,12 +203,24 @@ class PairedAudioDataset(Dataset[dict[str, Any]]):
         snr_db = float(snr_raw) if snr_raw is not None else float("nan")
         recording_id = str(row.get("recording_id") or row.get("source_speech_id") or row["id"])
 
+        # Materialized manifests do not store per-component streams. Derive an additive
+        # decomposition so ASR-SE losses keep working: noise = mix - clean, dry speech as
+        # the reference reverb stream, and no late-reverb residual.
+        noise_arr = np.ascontiguousarray(mix_arr - clean_arr, dtype=np.float32)
+        rev_arr = np.ascontiguousarray(clean_arr, dtype=np.float32)
+        early_arr = np.ascontiguousarray(clean_arr, dtype=np.float32)
+        late_arr = np.zeros(self.seq_len, dtype=np.float32)
+
         return {
             "id": str(row["id"]),
             "recording_id": recording_id,
             "scenario": str(row.get("scenario", "unknown")),
             "mix": torch.from_numpy(mix_arr),
             "clean": torch.from_numpy(clean_arr),
+            "noise": torch.from_numpy(noise_arr),
+            "rev_speech": torch.from_numpy(rev_arr),
+            "early_rev_speech": torch.from_numpy(early_arr),
+            "late_rev_speech": torch.from_numpy(late_arr),
             "snr_db": snr_db,
         }
 

@@ -577,6 +577,44 @@ def _convolve_rir(speech: np.ndarray, rir: np.ndarray) -> np.ndarray:
     return rev.astype(np.float32)
 
 
+def _convolve_rir_with_denom(
+    speech: np.ndarray, rir: np.ndarray, denom: float
+) -> np.ndarray:
+    """Convolve ``speech`` with ``rir`` using a caller-supplied normalisation denominator.
+
+    This is bit-identical to ``_convolve_rir`` for the full RIR. Splitting one RIR into
+    disjoint supports and convolving each part with the *same* denominator preserves
+    ``early + late == rev_speech`` exactly because ``sum(|rir_early|) + sum(|rir_late|)
+    == sum(|rir_full|)``.
+    """
+    ir = rir.astype(np.float32)
+    if denom > 1e-12:
+        ir = ir / denom
+    if ir.size == 0:
+        return np.zeros(int(speech.size), dtype=np.float32)
+    rev = np.convolve(speech, ir, mode="full")[: speech.size]
+    return rev.astype(np.float32)
+
+
+def _split_rir_early_late(
+    rir_wav: np.ndarray, sample_rate: int, early_ms: float = 50.0
+) -> tuple[np.ndarray, np.ndarray]:
+    """Split an RIR after the direct-sound peak + ``early_ms`` samples.
+
+    Both halves keep the full RIR length with zeros outside their support, so
+    ``rir_early + rir_late == rir_wav`` sample-for-sample and late reflections stay
+    aligned at their true delay instead of being shifted forward by ``split``.
+    """
+    peak_idx = int(np.argmax(np.abs(rir_wav)))
+    split = peak_idx + int(round(float(early_ms) * float(sample_rate) / 1000.0))
+    split = max(0, min(int(rir_wav.size), split))
+    rir_early = np.zeros_like(rir_wav)
+    rir_early[:split] = rir_wav[:split]
+    rir_late = np.zeros_like(rir_wav)
+    rir_late[split:] = rir_wav[split:]
+    return rir_early, rir_late
+
+
 def build_deterministic_micro_package(
     output_dir: Path,
     seed: int = 43,
@@ -1109,7 +1147,8 @@ def synthesize_online_sample(
                 / max(float(np.mean(noise[prefix_n:].astype(np.float64) ** 2)), 1e-12)
             )
         )
-        mix = (speech + noise * n_scale).astype(np.float32)
+        noise_signal = (noise * n_scale).astype(np.float32)
+        mix = (speech + noise_signal).astype(np.float32)
         pause_s = pause_prefix_seconds
         speaker_id = str(sp_item["entity_id"])
         noise_id = str(no_item["entity_id"])
@@ -1119,6 +1158,7 @@ def synthesize_online_sample(
             sp_pool, base_dir, target_len, sr, rng, min_rms=1e-4, audio_cache=audio_cache
         )
         mix = speech.copy()
+        noise_signal = np.zeros(target_len, dtype=np.float32)
         speaker_id = str(sp_item["entity_id"])
         recording_id = str(sp_item["clip_id"])
     elif scenario == "noise_only":
@@ -1133,6 +1173,7 @@ def synthesize_online_sample(
         )
         speech = np.zeros(target_len, dtype=np.float32)
         mix = noise.copy()
+        noise_signal = noise.copy()
         noise_id = str(no_item["entity_id"])
         recording_id = str(no_item["clip_id"])
     elif scenario == "reverb":
@@ -1157,8 +1198,13 @@ def synthesize_online_sample(
             rir_wav = _make_synthetic_rir(decay_samples=decay)
             rir_id = f"synthetic_rir_{split}_{idx:06d}"
         rev_speech = _convolve_rir(speech, rir_wav)
+        rir_early, rir_late = _split_rir_early_late(rir_wav, sr)
+        rir_denom = float(np.sum(np.abs(rir_wav.astype(np.float32))))
+        early_unscaled = _convolve_rir_with_denom(speech, rir_early, rir_denom)
+        late_unscaled = _convolve_rir_with_denom(speech, rir_late, rir_denom)
         snr_db = _sample_online_snr_db(rng, spec, sample_index=idx, scenario=scenario)
         scaled_noise = _scale_noise_to_snr(rev_speech, noise, snr_db)
+        noise_signal = scaled_noise
         mix = (rev_speech + scaled_noise).astype(np.float32)
         speaker_id = str(sp_item["entity_id"])
         noise_id = str(no_item["entity_id"])
@@ -1178,18 +1224,36 @@ def synthesize_online_sample(
         )
         snr_db = _sample_online_snr_db(rng, spec, sample_index=idx, scenario=scenario)
         scaled_noise = _scale_noise_to_snr(speech, noise, snr_db)
+        noise_signal = scaled_noise
         mix = (speech + scaled_noise).astype(np.float32)
         speaker_id = str(sp_item["entity_id"])
         noise_id = str(no_item["entity_id"])
         recording_id = str(sp_item["clip_id"])
 
-    mix, speech, _ = _apply_peak_headroom(mix, speech, max_peak=0.85)
+    mix, speech, gain = _apply_peak_headroom(mix, speech, max_peak=0.85)
+    noise_out = (noise_signal * gain).astype(np.float32)
+    if scenario == "reverb":
+        rev_out = (rev_speech * gain).astype(np.float32)
+        early_out = (early_unscaled * gain).astype(np.float32)
+        late_out = (late_unscaled * gain).astype(np.float32)
+    elif scenario == "noise_only":
+        rev_out = np.zeros(target_len, dtype=np.float32)
+        early_out = np.zeros(target_len, dtype=np.float32)
+        late_out = np.zeros(target_len, dtype=np.float32)
+    else:
+        rev_out = np.ascontiguousarray(speech, dtype=np.float32)
+        early_out = np.ascontiguousarray(speech, dtype=np.float32)
+        late_out = np.zeros(target_len, dtype=np.float32)
     return {
         "id": f"{split}_{scenario}_{idx:06d}",
         "recording_id": recording_id,
         "scenario": scenario,
         "mix": np.ascontiguousarray(mix, dtype=np.float32),
         "clean": np.ascontiguousarray(speech, dtype=np.float32),
+        "noise": np.ascontiguousarray(noise_out, dtype=np.float32),
+        "rev_speech": np.ascontiguousarray(rev_out, dtype=np.float32),
+        "early_rev_speech": np.ascontiguousarray(early_out, dtype=np.float32),
+        "late_rev_speech": np.ascontiguousarray(late_out, dtype=np.float32),
         "snr_db": snr_db,
         "speaker_id": speaker_id,
         "noise_id": noise_id,
