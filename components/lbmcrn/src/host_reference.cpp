@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -84,6 +85,9 @@ Status validate_config(const Config& config) noexcept {
   if (config.arena_bytes > static_cast<size_t>(INT_MAX)) {
     return Status::kInvalidArg;
   }
+  if (!std::isfinite(config.wet_mix) || config.wet_mix < 0.0f || config.wet_mix > 1.0f) {
+    return Status::kInvalidArg;
+  }
   return Status::kOk;
 }
 
@@ -93,6 +97,7 @@ struct Instance {
   Allocator allocator;
   void* self_mem = nullptr;
   HostWorkspace* workspace = nullptr;
+  float wet_mix = 1.0f;
   uint32_t frames = 0;
   bool initialized = false;
   bool flushed = false;
@@ -156,6 +161,7 @@ Status create_and_init(Instance** out_inst, const Config& config) noexcept {
   std::memset(workspace, 0, sizeof(HostWorkspace));
 
   inst->workspace = workspace;
+  inst->wet_mix = config.wet_mix;
   inst->frames = 0;
   inst->flushed = false;
   inst->primed = false;
@@ -292,6 +298,21 @@ Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
   *out_count = 0;
   *out_exponent = 0;
   return Status::kUnsupported;
+}
+
+Status set_wet_mix(Instance* inst, float wet_mix) noexcept {
+  if (inst == nullptr || !inst->initialized) {
+    return Status::kNotInitialized;
+  }
+  if (!std::isfinite(wet_mix) || wet_mix < 0.0f || wet_mix > 1.0f) {
+    return Status::kInvalidArg;
+  }
+  inst->wet_mix = wet_mix;
+  return Status::kOk;
+}
+
+float get_wet_mix(const Instance* inst) noexcept {
+  return inst == nullptr ? 1.0f : inst->wet_mix;
 }
 
 uint32_t frames_processed(const Instance* inst) noexcept {

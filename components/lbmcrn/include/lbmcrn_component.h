@@ -122,6 +122,10 @@ struct Config {
   // Copy model parameters out of flash into RAM (ESP-DL `param_copy`).
   bool param_copy = true;
   RuntimeMode runtime_mode = RuntimeMode::kSingleCore;
+  // Complex-mask Observation Adding wet mix in [0.0f, 1.0f].
+  // 1.0f applies the full enhancement mask (zero extra ops); 0.0f passes the
+  // input spectrum through unmodified with matched 1-hop OLA alignment.
+  float wet_mix = 1.0f;
   Allocator allocator{};
 };
 
@@ -195,8 +199,14 @@ void destroy(Instance* inst) noexcept;
 Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
                       size_t* out_count, int32_t* out_exponent) noexcept;
 
-// Read-only queries; null-safe (return 0/false).
+// Update the complex-mask Observation Adding wet mix in [0.0f, 1.0f].
+// No dynamic allocation. Returns `kNotInitialized` if `inst` is null or not
+// initialised, `kInvalidArg` if `wet_mix` is non-finite or outside [0, 1].
+Status set_wet_mix(Instance* inst, float wet_mix) noexcept;
+
+// Read-only queries; null-safe (return 0/false, or 1.0f for get_wet_mix).
 // `frames_processed` counts input hops accepted since create/reset.
+float get_wet_mix(const Instance* inst) noexcept;
 uint32_t frames_processed(const Instance* inst) noexcept;
 bool is_flushed(const Instance* inst) noexcept;
 // True once the one-hop startup has been consumed, i.e. later

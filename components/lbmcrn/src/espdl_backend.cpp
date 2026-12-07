@@ -101,6 +101,9 @@ Status validate_config(const Config& config) noexcept {
   if (config.arena_bytes > static_cast<size_t>(INT_MAX)) {
     return Status::kInvalidArg;
   }
+  if (!std::isfinite(config.wet_mix) || config.wet_mix < 0.0f || config.wet_mix > 1.0f) {
+    return Status::kInvalidArg;
+  }
   return Status::kOk;
 }
 
@@ -140,6 +143,7 @@ struct Instance {
   bool bands_nhwc = false;
   bool mask_nchw = false;
   dl::runtime_mode_t run_mode = dl::RUNTIME_MODE_SINGLE_CORE;
+  float wet_mix = 1.0f;
   uint32_t frames = 0;
   bool initialized = false;
   bool flushed = false;
@@ -540,9 +544,16 @@ void process_frame(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16, 
   }
   carry_states(inst);
 
+  const float wet_mix = inst->wet_mix;
+  const bool apply_oa = wet_mix < 1.0f;
+  const float dry = 1.0f - wet_mix;
   for (int f = 0; f < kLow; ++f) {
-    const float mr = inst->mask[f][0];
-    const float mi = inst->mask[f][1];
+    float mr = inst->mask[f][0];
+    float mi = inst->mask[f][1];
+    if (apply_oa) {
+      mr = wet_mix * mr + dry;
+      mi = wet_mix * mi;
+    }
     inst->filtered[f].r = inst->spec[f].r * mr - inst->spec[f].i * mi;
     inst->filtered[f].i = inst->spec[f].r * mi + inst->spec[f].i * mr;
   }
@@ -556,6 +567,10 @@ void process_frame(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16, 
       }
       mr += w * inst->mask[kLow + b][0];
       mi += w * inst->mask[kLow + b][1];
+    }
+    if (apply_oa) {
+      mr = wet_mix * mr + dry;
+      mi = wet_mix * mi;
     }
     const int f = kLow + j;
     inst->filtered[f].r = inst->spec[f].r * mr - inst->spec[f].i * mi;
@@ -587,6 +602,7 @@ void process_frame(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16, 
 
 Status initialize_instance(Instance* inst, const Config& config) noexcept {
   inst->run_mode = to_runtime_mode(config.runtime_mode);
+  inst->wet_mix = config.wet_mix;
 
   inst->fwd_bytes = kiss_cfg_bytes(0);
   inst->fwd_mem = inst->allocator.alloc(inst->fwd_bytes, false, inst->allocator.ctx);
@@ -834,6 +850,21 @@ Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
   *out_count = kMaskInt16Values;
   *out_exponent = inst->mask_out->get_exponent();
   return Status::kOk;
+}
+
+Status set_wet_mix(Instance* inst, float wet_mix) noexcept {
+  if (inst == nullptr || !inst->initialized) {
+    return Status::kNotInitialized;
+  }
+  if (!std::isfinite(wet_mix) || wet_mix < 0.0f || wet_mix > 1.0f) {
+    return Status::kInvalidArg;
+  }
+  inst->wet_mix = wet_mix;
+  return Status::kOk;
+}
+
+float get_wet_mix(const Instance* inst) noexcept {
+  return inst == nullptr ? 1.0f : inst->wet_mix;
 }
 
 uint32_t frames_processed(const Instance* inst) noexcept {

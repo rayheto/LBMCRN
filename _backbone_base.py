@@ -36,6 +36,19 @@ N_BANDS = N_LOW + 64           # 129
 MACROS = None
 
 
+def validate_wet_mix(wet_mix: float) -> float:
+    """Validate Observation Adding wet_mix in [0.0, 1.0]."""
+    if isinstance(wet_mix, bool):
+        raise ValueError(f"wet_mix must be a finite float in [0.0, 1.0], got {wet_mix!r}")
+    try:
+        val = float(wet_mix)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"wet_mix must be a finite float in [0.0, 1.0], got {wet_mix!r}") from exc
+    if not math.isfinite(val) or val < 0.0 or val > 1.0:
+        raise ValueError(f"wet_mix must be a finite float in [0.0, 1.0], got {wet_mix!r}")
+    return val
+
+
 def _erb_filters(n_fft=512, n_low=65, n_high=64, fs=16000, high_lim=8000):
     """GTCRN's fixed low-bin split plus triangular ERB bands above n_low."""
     low_lim = n_low / n_fft * fs
@@ -375,21 +388,23 @@ class Cap2Net(nn.Module):
         y = self.head(x)                             # [B,out,T,129]
         return y.permute(0, 2, 3, 1), state, taps    # [B,T,129,out]
 
-    def forward(self, spec, state=None, return_features=False):
+    def forward(self, spec, state=None, return_features=False, wet_mix: float = 1.0):
         """spec complex [B,T,257] -> enhanced complex [B,T,257]."""
+        wet_mix = validate_wet_mix(wet_mix)
         y, state, taps = self._body(features_from_spec(spec), state)
-        out = self.apply_head(y, spec)
+        out = self.apply_head(y, spec, wet_mix=wet_mix)
         state = [state] if torch.is_tensor(state) else state
         return (out, state, taps) if return_features else (out, state)
 
     def forward_bands(self, bands, re, im, state=None, hist=None,
-                      return_hist=False):
+                      return_hist=False, wet_mix: float = 1.0):
         """Deployment entry: firmware supplies 129-band features and spectra."""
+        wet_mix = validate_wet_mix(wet_mix)
         if re.ndim == 2:
             re, im = re[:, None, :], im[:, None, :]
             bands = bands[:, :, None, :] if bands.ndim == 3 else bands
         y, state, _ = self._body_bands(bands, state)
-        o_re, o_im, new_hist = self.apply_head_real(y, re, im, hist)
+        o_re, o_im, new_hist = self.apply_head_real(y, re, im, hist, wet_mix=wet_mix)
         if return_hist and new_hist is None:
             cur = [(re[:, i], im[:, i]) for i in range(re.shape[1])]
             new_hist = (cur[::-1] + (list(hist) if hist else []))[: self.df_order]
@@ -397,15 +412,17 @@ class Cap2Net(nn.Module):
             return o_re, o_im, state, new_hist
         return o_re, o_im, state
 
-    def forward_real(self, re, im, state=None, hist=None, return_hist=False):
+    def forward_real(self, re, im, state=None, hist=None, return_hist=False,
+                     wet_mix: float = 1.0):
         """Real-valued twin for ONNX/ESP-DL; no complex dtype anywhere."""
+        wet_mix = validate_wet_mix(wet_mix)
         if re.ndim == 2:
             re, im = re[:, None, :], im[:, None, :]
         mag = torch.sqrt(re.square() + im.square() + 1e-12)
         feat = torch.stack([torch.log1p(mag), re / mag.clamp(min=1e-6),
                             im / mag.clamp(min=1e-6)], dim=1)
         y, state, _ = self._body(feat, state)
-        o_re, o_im, new_hist = self.apply_head_real(y, re, im, hist)
+        o_re, o_im, new_hist = self.apply_head_real(y, re, im, hist, wet_mix=wet_mix)
         if return_hist and new_hist is None:
             cur = [(re[:, i], im[:, i]) for i in range(re.shape[1])]
             new_hist = (cur[::-1] + (list(hist) if hist else []))[: self.df_order]
@@ -423,13 +440,20 @@ class Cap2Net(nn.Module):
         taps = 0.5 * torch.tanh(y[..., 1:])
         return torch.cat([gain.unsqueeze(-1), taps], dim=-1)
 
-    def apply_mask_real(self, mask, re, im, hist=None):
+    def apply_mask_real(self, mask, re, im, hist=None, wet_mix: float = 1.0):
+        wet_mix = validate_wet_mix(wet_mix)
         if self.head_name == "IRM":
             m = self.bandmap.bs(mask)
+            if wet_mix != 1.0:
+                m = wet_mix * m + (1.0 - wet_mix)
             return re * m, im * m, hist
         if self.head_name == "CRM":
             mr = self.bandmap.bs(mask[..., 0])
             mi = self.bandmap.bs(mask[..., 1])
+            if wet_mix != 1.0:
+                dry = 1.0 - wet_mix
+                mr = wet_mix * mr + dry
+                mi = wet_mix * mi
             return re * mr - im * mi, re * mi + im * mr, hist
         gain = self.bandmap.bs(mask[..., 0])
         k = self.df_order
@@ -449,21 +473,33 @@ class Cap2Net(nn.Module):
                     prev_re[:, i], prev_im[:, i] = hist[h_idx]
             out_re = out_re + cr * prev_re - ci * prev_im
             out_im = out_im + cr * prev_im + ci * prev_re
-        return gain * out_re, gain * out_im, hist
+        out_re, out_im = gain * out_re, gain * out_im
+        if wet_mix != 1.0:
+            dry = 1.0 - wet_mix
+            out_re = wet_mix * out_re + dry * re
+            out_im = wet_mix * out_im + dry * im
+        return out_re, out_im, hist
 
     def forward_mask(self, bands, state=None):
         y, state, _ = self._body_bands(bands, state)
         state = [state] if torch.is_tensor(state) else state
         return self.head_mask(y), state
 
-    def apply_head_real(self, y, re, im, hist=None):
+    def apply_head_real(self, y, re, im, hist=None, wet_mix: float = 1.0):
+        wet_mix = validate_wet_mix(wet_mix)
         if self.head_name == "IRM":
             mask = self.bandmap.bs(torch.sigmoid(y[..., 0]))
+            if wet_mix != 1.0:
+                mask = wet_mix * mask + (1.0 - wet_mix)
             return re * mask, im * mask, hist
         if self.head_name == "CRM":
             m = 2 * torch.tanh(y)
             mr = self.bandmap.bs(m[..., 0])
             mi = self.bandmap.bs(m[..., 1])
+            if wet_mix != 1.0:
+                dry = 1.0 - wet_mix
+                mr = wet_mix * mr + dry
+                mi = wet_mix * mi
             return re * mr - im * mi, re * mi + im * mr, hist
         gain = self.bandmap.bs(0.5 + torch.sigmoid(y[..., 0]))
         taps = 0.5 * torch.tanh(y[..., 1:])
@@ -492,17 +528,29 @@ class Cap2Net(nn.Module):
                 new_hist = cur[-k:][::-1]
             else:
                 new_hist = (cur[::-1] + list(hist))[:k]
-        return gain * out_re, gain * out_im, new_hist
+        out_re, out_im = gain * out_re, gain * out_im
+        if wet_mix != 1.0:
+            dry = 1.0 - wet_mix
+            out_re = wet_mix * out_re + dry * re
+            out_im = wet_mix * out_im + dry * im
+        return out_re, out_im, new_hist
 
-    def apply_head(self, y, spec):
+    def apply_head(self, y, spec, wet_mix: float = 1.0):
+        wet_mix = validate_wet_mix(wet_mix)
         if self.head_name == "IRM":
             mask = torch.sigmoid(y[..., 0])
             mask = self.bandmap.bs(mask)
+            if wet_mix != 1.0:
+                mask = wet_mix * mask + (1.0 - wet_mix)
             return spec * mask
         if self.head_name == "CRM":
             m = 2 * torch.tanh(y)
             re = self.bandmap.bs(m[..., 0])
             im = self.bandmap.bs(m[..., 1])
+            if wet_mix != 1.0:
+                dry = 1.0 - wet_mix
+                re = wet_mix * re + dry
+                im = wet_mix * im
             return spec * torch.complex(re.to(spec.real.dtype),
                                         im.to(spec.real.dtype))
         # DF-K: band gain times (current + causal residual taps)
@@ -518,7 +566,10 @@ class Cap2Net(nn.Module):
                          (0, 0, j + 1, 0))
             c = torch.complex(re.to(spec.real.dtype), im.to(spec.real.dtype))
             out = out + c * prev
-        return gain * out
+        out = gain * out
+        if wet_mix != 1.0:
+            out = wet_mix * out + (1.0 - wet_mix) * spec
+        return out
 
     # ------------------------------------------------------------------
     def param_counts(self):

@@ -254,6 +254,21 @@ int main() {
   assert(create_and_init(&untouched, short_model) == Status::kInvalidArg);
   assert(untouched == reinterpret_cast<Instance*>(static_cast<uintptr_t>(1)));
 
+  // Config::wet_mix validation (out-of-range, NaN, +/-Inf).
+  const float bad_wet_mixes[] = {
+      -0.01f,
+      1.01f,
+      std::numeric_limits<float>::quiet_NaN(),
+      std::numeric_limits<float>::infinity(),
+      -std::numeric_limits<float>::infinity(),
+  };
+  for (float bad : bad_wet_mixes) {
+    Config bad_wet = config;
+    bad_wet.wet_mix = bad;
+    assert(create_and_init(&untouched, bad_wet) == Status::kInvalidArg);
+    assert(untouched == reinterpret_cast<Instance*>(static_cast<uintptr_t>(1)));
+  }
+
   // OOM rollback at every allocation index.
   for (int fail_at = 0; fail_at < 2; ++fail_at) {
     Ctx oom_ctx;
@@ -289,6 +304,8 @@ int main() {
   assert(frames_processed(nullptr) == 0);
   assert(!is_flushed(nullptr));
   assert(!startup_complete(nullptr));
+  assert(get_wet_mix(nullptr) == 1.0f);
+  assert(set_wet_mix(nullptr, 0.5f) == Status::kNotInitialized);
   destroy(nullptr);
 
   // Default allocator path (empty Allocator{}).
@@ -311,6 +328,19 @@ int main() {
   assert(frames_processed(inst) == 0);
   assert(!is_flushed(inst));
   assert(!startup_complete(inst));
+  assert(get_wet_mix(inst) == 1.0f);
+  for (float bad : bad_wet_mixes) {
+    assert(set_wet_mix(inst, bad) == Status::kInvalidArg);
+    assert(get_wet_mix(inst) == 1.0f);
+  }
+  assert(set_wet_mix(inst, 0.0f) == Status::kOk);
+  assert(get_wet_mix(inst) == 0.0f);
+  assert(set_wet_mix(inst, 0.5f) == Status::kOk);
+  assert(get_wet_mix(inst) == 0.5f);
+  assert(reset(inst) == Status::kOk);
+  assert(get_wet_mix(inst) == 0.5f);
+  assert(set_wet_mix(inst, 1.0f) == Status::kOk);
+  assert(get_wet_mix(inst) == 1.0f);
 
   int16_t mask_codes[kMaskInt16Values] = {0};
   size_t mask_count = 123;
@@ -388,6 +418,10 @@ int main() {
   rt_ctx_a.freeze = true;
   rt_ctx_b.freeze = true;
   g_in_rt_zone = true;
+  assert(set_wet_mix(rt_a, 0.5f) == Status::kOk);
+  assert(get_wet_mix(rt_a) == 0.5f);
+  assert(set_wet_mix(rt_a, 1.0f) == Status::kOk);
+  assert(get_wet_mix(rt_a) == 1.0f);
   for (int frame = 0; frame < 500; ++frame) {
     fill_hop(hop_a, frame);
     fill_different_hop(hop_b, frame);

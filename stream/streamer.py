@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from _backbone_base import HOP, NFFT, features_from_spec
+from _backbone_base import HOP, NFFT, features_from_spec, validate_wet_mix
 from lbmcrn import CHECKPOINTS, LBMCRN
 
 SAMPLE_RATE = 16000
@@ -118,7 +118,8 @@ class StreamingLBMCRN:
     safely share one read-only :class:`LBMCRN` model across concurrent streams.
     """
 
-    def __init__(self, model: LBMCRN) -> None:
+    def __init__(self, model: LBMCRN, wet_mix: float = 1.0) -> None:
+        self._wet_mix: float = validate_wet_mix(wet_mix)
         self.model = model
         self.backbone = model.backbone
         self.device = next(model.parameters()).device
@@ -147,10 +148,21 @@ class StreamingLBMCRN:
         cls,
         checkpoint_dir: str | Path = CHECKPOINTS,
         device: str | torch.device = "cpu",
+        wet_mix: float = 1.0,
     ) -> StreamingLBMCRN:
         """Load the frozen LBMCRN v1.0 checkpoint and wrap it for streaming."""
+        wet_mix = validate_wet_mix(wet_mix)
         model = LBMCRN.from_pretrained(checkpoint_dir=checkpoint_dir, device=device)
-        return cls(model)
+        return cls(model, wet_mix=wet_mix)
+
+    @property
+    def wet_mix(self) -> float:
+        """Current complex-mask Observation Adding wet mix in [0.0, 1.0]."""
+        return self._wet_mix
+
+    def set_wet_mix(self, wet_mix: float) -> None:
+        """Update the complex-mask Observation Adding wet mix in [0.0, 1.0]."""
+        self._wet_mix = validate_wet_mix(wet_mix)
 
     def _make_fresh_state(self) -> StreamingState:
         return StreamingState(
@@ -210,7 +222,7 @@ class StreamingLBMCRN:
         x = self.backbone.act(self.backbone.pw1(self.backbone.up1(x)) + skip1)
         x = self.backbone.act(self.backbone.pw2(self.backbone.up2(x)))
         y = self.backbone.head(x).permute(0, 2, 3, 1)
-        enh_spec = self.backbone.apply_head(y, spec)
+        enh_spec = self.backbone.apply_head(y, spec, wet_mix=self._wet_mix)
 
         time_frame = torch.fft.irfft(enh_spec[0, 0], n=N_FFT) * self._win
         self.state.ola_y = self.state.ola_y + time_frame
