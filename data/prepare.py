@@ -601,13 +601,18 @@ def _split_rir_early_late(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Split an RIR after the direct-sound peak + ``early_ms`` samples.
 
-    ``rir_early + rir_late == rir_wav`` up to vector-length padding, so early/late
-    convolutions sum back to the full reverb exactly (same denominator).
+    Both halves keep the full RIR length with zeros outside their support, so
+    ``rir_early + rir_late == rir_wav`` sample-for-sample and late reflections stay
+    aligned at their true delay instead of being shifted forward by ``split``.
     """
     peak_idx = int(np.argmax(np.abs(rir_wav)))
     split = peak_idx + int(round(float(early_ms) * float(sample_rate) / 1000.0))
     split = max(0, min(int(rir_wav.size), split))
-    return rir_wav[:split], rir_wav[split:]
+    rir_early = np.zeros_like(rir_wav)
+    rir_early[:split] = rir_wav[:split]
+    rir_late = np.zeros_like(rir_wav)
+    rir_late[split:] = rir_wav[split:]
+    return rir_early, rir_late
 
 
 def build_deterministic_micro_package(

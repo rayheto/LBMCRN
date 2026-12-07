@@ -275,7 +275,10 @@ def compute_ab_sdr_loss(
 
     ``alpha`` weights the artifact residual and may be a scalar or a per-item
     ``[batch]`` tensor (SNR-stratified artifact weighting). The returned value is the
-    per-item mean ``-10 log10(E[target] / (E[interf] + E[noise] + alpha*E[artif]))``.
+    per-item mean ``-10 log10((||s_target||^2 + eps) /
+    ||e_interf + e_noise + alpha * e_artif||^2 + eps)``, i.e. Eq. (18) of
+    arXiv:2404.14860v1 with the artifact scaled inside the L2 norm (so its energy
+    contribution grows as ``alpha^2``).
 
     With ``alpha == 1.0`` and matching ``eps``, this matches
     ``-evaluation.metrics.compute_orthogonal_decomposition(...)['sdr_db']``.
@@ -374,12 +377,13 @@ def compute_ab_sdr_loss(
         else:
             projected_all = projected_si
 
-        e_target = projected_s.pow(2).sum()
-        e_interf = (projected_si - projected_s).pow(2).sum()
-        e_noise = (projected_all - projected_si).pow(2).sum()
-        e_artifact = (est - projected_all).pow(2).sum()
-        numerator = e_target + eps
-        denominator = e_interf + e_noise + alpha_values[idx] * e_artifact + eps
+        e_interf_vec = projected_si - projected_s
+        e_noise_vec = projected_all - projected_si
+        e_artif_vec = est - projected_all
+        numerator = projected_s.pow(2).sum() + eps
+        denominator = (
+            e_interf_vec + e_noise_vec + alpha_values[idx] * e_artif_vec
+        ).pow(2).sum() + eps
         losses.append(-10.0 * torch.log10(numerator / denominator))
 
     return torch.stack(losses).mean().to(pred.dtype)

@@ -55,7 +55,9 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _make_source_corpus(root: Path) -> tuple[Path, Path, Path]:
+def _make_source_corpus(
+    root: Path, *, rir_length: int = 400
+) -> tuple[Path, Path, Path]:
     """Create a compact 16 kHz speech/noise/RIR source tree with 6 entities per role."""
     sr = EXPECTED_SAMPLE_RATE
     speech_dir = root / "speech"
@@ -89,7 +91,17 @@ def _make_source_corpus(root: Path) -> tuple[Path, Path, Path]:
 
     for i in range(6):
         room = f"room_{i:02d}"
-        impulse = np.exp(-np.arange(400, dtype=np.float32) / float(50.0 + 20.0 * i))
+        n_rir = int(rir_length)
+        impulse_t = np.arange(n_rir, dtype=np.float32)
+        if n_rir <= 400:
+            impulse = np.exp(-impulse_t / float(50.0 + 20.0 * i))
+        else:
+            # Long RIR: direct peak at 40 and a clearly non-zero decay tail well past
+            # peak_idx + 800 (50 ms), plus a secondary reflection at 1500.
+            impulse = np.exp(-impulse_t / (700.0 + 50.0 * i))
+            impulse[40] += 1.0
+            if n_rir > 1500:
+                impulse[1500] += 0.20 + 0.05 * i
         impulse = (impulse / float(np.max(np.abs(impulse))) * 0.5).astype(np.float32)
         path = rir_dir / room / f"{room}_00.wav"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -200,6 +212,43 @@ class TestAdditiveComponentExposure(unittest.TestCase):
                     self.assertEqual(float(np.max(np.abs(late))), 0.0)
             self.assertEqual(seen, set(REQUIRED_SCENARIOS))
 
+    def test_long_rir_late_reflections_stay_time_aligned(self) -> None:
+        """A 250 ms RIR with energy after peak+800 must not shift the late component."""
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            speech_dir, noise_dir, rir_dir = _make_source_corpus(
+                td_path / "raw", rir_length=4000
+            )
+            data_dir = td_path / "prep_long"
+            manifest, _ = import_local_dataset(
+                speech_dir=speech_dir,
+                noise_dir=noise_dir,
+                rir_dir=rir_dir,
+                output_dir=data_dir,
+                seed=43,
+                mode="online-mix",
+                segment_seconds=6.6,
+                pause_prefix_seconds=3.2,
+                train_mixes=8,
+                dev_mixes=2,
+                test_mixes=2,
+            )
+            sample = synthesize_online_sample(manifest, data_dir, "train", 1)
+            self.assertEqual(sample["scenario"], "reverb")
+
+            early = sample["early_rev_speech"].astype(np.float64)
+            late = sample["late_rev_speech"].astype(np.float64)
+            rev = sample["rev_speech"].astype(np.float64)
+            noise = sample["noise"].astype(np.float64)
+            mix = sample["mix"].astype(np.float64)
+
+            late_rms = float(np.sqrt(np.mean(late**2)))
+            self.assertGreater(
+                late_rms, 1e-4, "long-RIR late reflections were unexpectedly silent"
+            )
+            self.assertLess(_max_abs_diff(early + late, rev), 1e-5)
+            self.assertLess(_max_abs_diff(rev + noise, mix), 1e-5)
+
 
 class TestABSDRLoss(unittest.TestCase):
     def test_matches_bsseval_decomposition_when_alpha_is_one(self) -> None:
@@ -262,15 +311,17 @@ class TestABSDRLoss(unittest.TestCase):
             rng.normal(0.0, 0.05, samples), dtype=torch.float64
         )[None]
 
-        def value(pred: torch.Tensor, alpha: float) -> float:
+        def value(
+            pred: torch.Tensor, alpha: float, filter_length: int = 2, eps: float = 1e-8
+        ) -> float:
             return float(
                 compute_ab_sdr_loss(
                     pred,
                     target,
                     noise,
                     alpha=alpha,
-                    filter_length=2,
-                    eps=1e-8,
+                    filter_length=filter_length,
+                    eps=eps,
                     apply_train_mask=False,
                 ).item()
             )
@@ -285,8 +336,43 @@ class TestABSDRLoss(unittest.TestCase):
         # A prediction living exactly in the target+noise subspace has zero artifact
         # residual, so alpha must not change the loss.
         clean_pred = target + noise
-        independent = [value(clean_pred, a) for a in (1.0, 2.0, 3.0)]
+        independent = [
+            value(clean_pred, a, filter_length=1, eps=0.0) for a in (1.0, 2.0, 3.0)
+        ]
         self.assertLess(max(independent) - min(independent), 1e-6)
+
+    def test_alpha_squared_matches_analytic_orthogonal_energy(self) -> None:
+        """Eq. (18) scales the artifact vector, so its energy term is alpha**2."""
+        rng = np.random.default_rng(99)
+        samples = 4096
+        orthonormal, _ = np.linalg.qr(rng.normal(size=(samples, 3)))
+        target = orthonormal[:, 0] * 0.3
+        noise = orthonormal[:, 1] * 0.05
+        artifact = orthonormal[:, 2] * 0.08
+        pred = target + noise + artifact
+        alpha = 2.0
+        eps = 1e-8
+
+        expected = -10.0 * math.log10(
+            (float(np.dot(target, target)) + eps)
+            / (
+                float(np.dot(noise, noise))
+                + alpha * alpha * float(np.dot(artifact, artifact))
+                + eps
+            )
+        )
+        actual = float(
+            compute_ab_sdr_loss(
+                torch.tensor(pred, dtype=torch.float64)[None],
+                torch.tensor(target, dtype=torch.float64)[None],
+                torch.tensor(noise, dtype=torch.float64)[None],
+                alpha=alpha,
+                filter_length=1,
+                eps=eps,
+                apply_train_mask=False,
+            ).item()
+        )
+        self.assertLess(abs(actual - expected), 1e-5)
 
     def test_train_mask_slicing_contract(self) -> None:
         with self.assertRaises(ValueError):
