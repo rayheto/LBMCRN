@@ -101,6 +101,10 @@ Status validate_config(const Config& config) noexcept {
   if (config.arena_bytes > static_cast<size_t>(INT_MAX)) {
     return Status::kInvalidArg;
   }
+  if (!std::isfinite(config.observation_adding) || config.observation_adding < 0.0f ||
+      config.observation_adding > 1.0f) {
+    return Status::kInvalidArg;
+  }
   return Status::kOk;
 }
 
@@ -140,6 +144,7 @@ struct Instance {
   bool bands_nhwc = false;
   bool mask_nchw = false;
   dl::runtime_mode_t run_mode = dl::RUNTIME_MODE_SINGLE_CORE;
+  float observation_adding = 0.0f;
   uint32_t frames = 0;
   bool initialized = false;
   bool flushed = false;
@@ -540,9 +545,16 @@ void process_frame(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16, 
   }
   carry_states(inst);
 
+  const float observation_adding = inst->observation_adding;
+  const bool apply_oa = observation_adding > 0.0f;
+  const float keep = 1.0f - observation_adding;
   for (int f = 0; f < kLow; ++f) {
-    const float mr = inst->mask[f][0];
-    const float mi = inst->mask[f][1];
+    float mr = inst->mask[f][0];
+    float mi = inst->mask[f][1];
+    if (apply_oa) {
+      mr = keep * mr + observation_adding;
+      mi = keep * mi;
+    }
     inst->filtered[f].r = inst->spec[f].r * mr - inst->spec[f].i * mi;
     inst->filtered[f].i = inst->spec[f].r * mi + inst->spec[f].i * mr;
   }
@@ -556,6 +568,10 @@ void process_frame(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16, 
       }
       mr += w * inst->mask[kLow + b][0];
       mi += w * inst->mask[kLow + b][1];
+    }
+    if (apply_oa) {
+      mr = keep * mr + observation_adding;
+      mi = keep * mi;
     }
     const int f = kLow + j;
     inst->filtered[f].r = inst->spec[f].r * mr - inst->spec[f].i * mi;
@@ -587,6 +603,7 @@ void process_frame(Instance* inst, const int16_t* in_pcm16, int16_t* out_pcm16, 
 
 Status initialize_instance(Instance* inst, const Config& config) noexcept {
   inst->run_mode = to_runtime_mode(config.runtime_mode);
+  inst->observation_adding = config.observation_adding;
 
   inst->fwd_bytes = kiss_cfg_bytes(0);
   inst->fwd_mem = inst->allocator.alloc(inst->fwd_bytes, false, inst->allocator.ctx);
@@ -834,6 +851,22 @@ Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
   *out_count = kMaskInt16Values;
   *out_exponent = inst->mask_out->get_exponent();
   return Status::kOk;
+}
+
+Status set_observation_adding(Instance* inst, float observation_adding) noexcept {
+  if (inst == nullptr || !inst->initialized) {
+    return Status::kNotInitialized;
+  }
+  if (!std::isfinite(observation_adding) || observation_adding < 0.0f ||
+      observation_adding > 1.0f) {
+    return Status::kInvalidArg;
+  }
+  inst->observation_adding = observation_adding;
+  return Status::kOk;
+}
+
+float get_observation_adding(const Instance* inst) noexcept {
+  return inst == nullptr ? 0.0f : inst->observation_adding;
 }
 
 uint32_t frames_processed(const Instance* inst) noexcept {
