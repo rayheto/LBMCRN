@@ -19,7 +19,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from _backbone_base import HOP, NFFT, features_from_spec
+from _backbone_base import (
+    HOP,
+    NFFT,
+    features_from_spec,
+    validate_observation_adding,
+)
 from lbmcrn import CHECKPOINTS, LBMCRN
 
 SAMPLE_RATE = 16000
@@ -118,7 +123,8 @@ class StreamingLBMCRN:
     safely share one read-only :class:`LBMCRN` model across concurrent streams.
     """
 
-    def __init__(self, model: LBMCRN) -> None:
+    def __init__(self, model: LBMCRN, observation_adding: float = 0.0) -> None:
+        self._observation_adding: float = validate_observation_adding(observation_adding)
         self.model = model
         self.backbone = model.backbone
         self.device = next(model.parameters()).device
@@ -147,10 +153,21 @@ class StreamingLBMCRN:
         cls,
         checkpoint_dir: str | Path = CHECKPOINTS,
         device: str | torch.device = "cpu",
+        observation_adding: float = 0.0,
     ) -> StreamingLBMCRN:
         """Load the frozen LBMCRN v1.0 checkpoint and wrap it for streaming."""
+        observation_adding = validate_observation_adding(observation_adding)
         model = LBMCRN.from_pretrained(checkpoint_dir=checkpoint_dir, device=device)
-        return cls(model)
+        return cls(model, observation_adding=observation_adding)
+
+    @property
+    def observation_adding(self) -> float:
+        """Current complex-mask Observation Adding weight in [0.0, 1.0]."""
+        return self._observation_adding
+
+    def set_observation_adding(self, observation_adding: float) -> None:
+        """Update the complex-mask Observation Adding weight in [0.0, 1.0]."""
+        self._observation_adding = validate_observation_adding(observation_adding)
 
     def _make_fresh_state(self) -> StreamingState:
         return StreamingState(
@@ -210,7 +227,9 @@ class StreamingLBMCRN:
         x = self.backbone.act(self.backbone.pw1(self.backbone.up1(x)) + skip1)
         x = self.backbone.act(self.backbone.pw2(self.backbone.up2(x)))
         y = self.backbone.head(x).permute(0, 2, 3, 1)
-        enh_spec = self.backbone.apply_head(y, spec)
+        enh_spec = self.backbone.apply_head(
+            y, spec, observation_adding=self._observation_adding
+        )
 
         time_frame = torch.fft.irfft(enh_spec[0, 0], n=N_FFT) * self._win
         self.state.ola_y = self.state.ola_y + time_frame

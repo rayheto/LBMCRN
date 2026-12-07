@@ -7,6 +7,7 @@ import torch
 from torch import nn
 
 from _backbone import NS3STNet
+from _backbone_base import validate_observation_adding
 
 CHECKPOINTS = Path(__file__).resolve().parent / "checkpoints"
 
@@ -31,7 +32,8 @@ class LBMCRN(nn.Module):
         model.backbone.load_state_dict(state["model"], strict=True)
         return model.to(device).eval()
 
-    def forward(self, waveform):
+    def forward(self, waveform, observation_adding: float = 0.0):
+        observation_adding = validate_observation_adding(observation_adding)
         if waveform.ndim == 1:
             waveform = waveform[None]
         if waveform.ndim != 2 or waveform.shape[-1] == 0 or waveform.shape[0] == 0:
@@ -39,5 +41,10 @@ class LBMCRN(nn.Module):
         if not torch.isfinite(waveform).all():
             raise ValueError("Audio contains NaN or infinity")
         spectrum = self.backbone.dsp.analysis(waveform)
-        enhanced, _ = self.backbone(spectrum)
+        enhanced, _ = self.backbone(spectrum, observation_adding=observation_adding)
         return self.backbone.dsp.render(enhanced, length=waveform.shape[-1])
+
+    @torch.inference_mode()
+    def enhance(self, waveform, observation_adding: float = 0.0):
+        """Enhance a 1D or 2D waveform tensor with optional complex-mask Observation Adding."""
+        return self.forward(waveform, observation_adding=observation_adding)

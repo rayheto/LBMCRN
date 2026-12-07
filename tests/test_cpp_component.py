@@ -254,6 +254,21 @@ int main() {
   assert(create_and_init(&untouched, short_model) == Status::kInvalidArg);
   assert(untouched == reinterpret_cast<Instance*>(static_cast<uintptr_t>(1)));
 
+  // Config::observation_adding validation (out-of-range, NaN, +/-Inf).
+  const float bad_oa_values[] = {
+      -0.01f,
+      1.01f,
+      std::numeric_limits<float>::quiet_NaN(),
+      std::numeric_limits<float>::infinity(),
+      -std::numeric_limits<float>::infinity(),
+  };
+  for (float bad : bad_oa_values) {
+    Config bad_oa = config;
+    bad_oa.observation_adding = bad;
+    assert(create_and_init(&untouched, bad_oa) == Status::kInvalidArg);
+    assert(untouched == reinterpret_cast<Instance*>(static_cast<uintptr_t>(1)));
+  }
+
   // OOM rollback at every allocation index.
   for (int fail_at = 0; fail_at < 2; ++fail_at) {
     Ctx oom_ctx;
@@ -289,6 +304,8 @@ int main() {
   assert(frames_processed(nullptr) == 0);
   assert(!is_flushed(nullptr));
   assert(!startup_complete(nullptr));
+  assert(get_observation_adding(nullptr) == 0.0f);
+  assert(set_observation_adding(nullptr, 0.5f) == Status::kNotInitialized);
   destroy(nullptr);
 
   // Default allocator path (empty Allocator{}).
@@ -311,6 +328,19 @@ int main() {
   assert(frames_processed(inst) == 0);
   assert(!is_flushed(inst));
   assert(!startup_complete(inst));
+  assert(get_observation_adding(inst) == 0.0f);
+  for (float bad : bad_oa_values) {
+    assert(set_observation_adding(inst, bad) == Status::kInvalidArg);
+    assert(get_observation_adding(inst) == 0.0f);
+  }
+  assert(set_observation_adding(inst, 1.0f) == Status::kOk);
+  assert(get_observation_adding(inst) == 1.0f);
+  assert(set_observation_adding(inst, 0.5f) == Status::kOk);
+  assert(get_observation_adding(inst) == 0.5f);
+  assert(reset(inst) == Status::kOk);
+  assert(get_observation_adding(inst) == 0.5f);
+  assert(set_observation_adding(inst, 0.0f) == Status::kOk);
+  assert(get_observation_adding(inst) == 0.0f);
 
   int16_t mask_codes[kMaskInt16Values] = {0};
   size_t mask_count = 123;
@@ -388,6 +418,10 @@ int main() {
   rt_ctx_a.freeze = true;
   rt_ctx_b.freeze = true;
   g_in_rt_zone = true;
+  assert(set_observation_adding(rt_a, 0.5f) == Status::kOk);
+  assert(get_observation_adding(rt_a) == 0.5f);
+  assert(set_observation_adding(rt_a, 0.0f) == Status::kOk);
+  assert(get_observation_adding(rt_a) == 0.0f);
   for (int frame = 0; frame < 500; ++frame) {
     fill_hop(hop_a, frame);
     fill_different_hop(hop_b, frame);

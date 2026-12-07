@@ -36,6 +36,25 @@ N_BANDS = N_LOW + 64           # 129
 MACROS = None
 
 
+def validate_observation_adding(observation_adding: float) -> float:
+    """Validate Observation Adding weight in [0.0, 1.0]."""
+    if isinstance(observation_adding, bool):
+        raise ValueError(
+            f"observation_adding must be a finite float in [0.0, 1.0], got {observation_adding!r}"
+        )
+    try:
+        val = float(observation_adding)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"observation_adding must be a finite float in [0.0, 1.0], got {observation_adding!r}"
+        ) from exc
+    if not math.isfinite(val) or val < 0.0 or val > 1.0:
+        raise ValueError(
+            f"observation_adding must be a finite float in [0.0, 1.0], got {observation_adding!r}"
+        )
+    return val
+
+
 def _erb_filters(n_fft=512, n_low=65, n_high=64, fs=16000, high_lim=8000):
     """GTCRN's fixed low-bin split plus triangular ERB bands above n_low."""
     low_lim = n_low / n_fft * fs
@@ -375,21 +394,26 @@ class Cap2Net(nn.Module):
         y = self.head(x)                             # [B,out,T,129]
         return y.permute(0, 2, 3, 1), state, taps    # [B,T,129,out]
 
-    def forward(self, spec, state=None, return_features=False):
+    def forward(self, spec, state=None, return_features=False,
+                observation_adding: float = 0.0):
         """spec complex [B,T,257] -> enhanced complex [B,T,257]."""
+        observation_adding = validate_observation_adding(observation_adding)
         y, state, taps = self._body(features_from_spec(spec), state)
-        out = self.apply_head(y, spec)
+        out = self.apply_head(y, spec, observation_adding=observation_adding)
         state = [state] if torch.is_tensor(state) else state
         return (out, state, taps) if return_features else (out, state)
 
     def forward_bands(self, bands, re, im, state=None, hist=None,
-                      return_hist=False):
+                      return_hist=False, observation_adding: float = 0.0):
         """Deployment entry: firmware supplies 129-band features and spectra."""
+        observation_adding = validate_observation_adding(observation_adding)
         if re.ndim == 2:
             re, im = re[:, None, :], im[:, None, :]
             bands = bands[:, :, None, :] if bands.ndim == 3 else bands
         y, state, _ = self._body_bands(bands, state)
-        o_re, o_im, new_hist = self.apply_head_real(y, re, im, hist)
+        o_re, o_im, new_hist = self.apply_head_real(
+            y, re, im, hist, observation_adding=observation_adding
+        )
         if return_hist and new_hist is None:
             cur = [(re[:, i], im[:, i]) for i in range(re.shape[1])]
             new_hist = (cur[::-1] + (list(hist) if hist else []))[: self.df_order]
@@ -397,15 +421,19 @@ class Cap2Net(nn.Module):
             return o_re, o_im, state, new_hist
         return o_re, o_im, state
 
-    def forward_real(self, re, im, state=None, hist=None, return_hist=False):
+    def forward_real(self, re, im, state=None, hist=None, return_hist=False,
+                     observation_adding: float = 0.0):
         """Real-valued twin for ONNX/ESP-DL; no complex dtype anywhere."""
+        observation_adding = validate_observation_adding(observation_adding)
         if re.ndim == 2:
             re, im = re[:, None, :], im[:, None, :]
         mag = torch.sqrt(re.square() + im.square() + 1e-12)
         feat = torch.stack([torch.log1p(mag), re / mag.clamp(min=1e-6),
                             im / mag.clamp(min=1e-6)], dim=1)
         y, state, _ = self._body(feat, state)
-        o_re, o_im, new_hist = self.apply_head_real(y, re, im, hist)
+        o_re, o_im, new_hist = self.apply_head_real(
+            y, re, im, hist, observation_adding=observation_adding
+        )
         if return_hist and new_hist is None:
             cur = [(re[:, i], im[:, i]) for i in range(re.shape[1])]
             new_hist = (cur[::-1] + (list(hist) if hist else []))[: self.df_order]
@@ -423,13 +451,21 @@ class Cap2Net(nn.Module):
         taps = 0.5 * torch.tanh(y[..., 1:])
         return torch.cat([gain.unsqueeze(-1), taps], dim=-1)
 
-    def apply_mask_real(self, mask, re, im, hist=None):
+    def apply_mask_real(self, mask, re, im, hist=None,
+                        observation_adding: float = 0.0):
+        observation_adding = validate_observation_adding(observation_adding)
         if self.head_name == "IRM":
             m = self.bandmap.bs(mask)
+            if observation_adding > 0.0:
+                m = (1.0 - observation_adding) * m + observation_adding
             return re * m, im * m, hist
         if self.head_name == "CRM":
             mr = self.bandmap.bs(mask[..., 0])
             mi = self.bandmap.bs(mask[..., 1])
+            if observation_adding > 0.0:
+                keep = 1.0 - observation_adding
+                mr = keep * mr + observation_adding
+                mi = keep * mi
             return re * mr - im * mi, re * mi + im * mr, hist
         gain = self.bandmap.bs(mask[..., 0])
         k = self.df_order
@@ -449,21 +485,34 @@ class Cap2Net(nn.Module):
                     prev_re[:, i], prev_im[:, i] = hist[h_idx]
             out_re = out_re + cr * prev_re - ci * prev_im
             out_im = out_im + cr * prev_im + ci * prev_re
-        return gain * out_re, gain * out_im, hist
+        out_re, out_im = gain * out_re, gain * out_im
+        if observation_adding > 0.0:
+            keep = 1.0 - observation_adding
+            out_re = keep * out_re + observation_adding * re
+            out_im = keep * out_im + observation_adding * im
+        return out_re, out_im, hist
 
     def forward_mask(self, bands, state=None):
         y, state, _ = self._body_bands(bands, state)
         state = [state] if torch.is_tensor(state) else state
         return self.head_mask(y), state
 
-    def apply_head_real(self, y, re, im, hist=None):
+    def apply_head_real(self, y, re, im, hist=None,
+                        observation_adding: float = 0.0):
+        observation_adding = validate_observation_adding(observation_adding)
         if self.head_name == "IRM":
             mask = self.bandmap.bs(torch.sigmoid(y[..., 0]))
+            if observation_adding > 0.0:
+                mask = (1.0 - observation_adding) * mask + observation_adding
             return re * mask, im * mask, hist
         if self.head_name == "CRM":
             m = 2 * torch.tanh(y)
             mr = self.bandmap.bs(m[..., 0])
             mi = self.bandmap.bs(m[..., 1])
+            if observation_adding > 0.0:
+                keep = 1.0 - observation_adding
+                mr = keep * mr + observation_adding
+                mi = keep * mi
             return re * mr - im * mi, re * mi + im * mr, hist
         gain = self.bandmap.bs(0.5 + torch.sigmoid(y[..., 0]))
         taps = 0.5 * torch.tanh(y[..., 1:])
@@ -492,17 +541,29 @@ class Cap2Net(nn.Module):
                 new_hist = cur[-k:][::-1]
             else:
                 new_hist = (cur[::-1] + list(hist))[:k]
-        return gain * out_re, gain * out_im, new_hist
+        out_re, out_im = gain * out_re, gain * out_im
+        if observation_adding > 0.0:
+            keep = 1.0 - observation_adding
+            out_re = keep * out_re + observation_adding * re
+            out_im = keep * out_im + observation_adding * im
+        return out_re, out_im, new_hist
 
-    def apply_head(self, y, spec):
+    def apply_head(self, y, spec, observation_adding: float = 0.0):
+        observation_adding = validate_observation_adding(observation_adding)
         if self.head_name == "IRM":
             mask = torch.sigmoid(y[..., 0])
             mask = self.bandmap.bs(mask)
+            if observation_adding > 0.0:
+                mask = (1.0 - observation_adding) * mask + observation_adding
             return spec * mask
         if self.head_name == "CRM":
             m = 2 * torch.tanh(y)
             re = self.bandmap.bs(m[..., 0])
             im = self.bandmap.bs(m[..., 1])
+            if observation_adding > 0.0:
+                keep = 1.0 - observation_adding
+                re = keep * re + observation_adding
+                im = keep * im
             return spec * torch.complex(re.to(spec.real.dtype),
                                         im.to(spec.real.dtype))
         # DF-K: band gain times (current + causal residual taps)
@@ -518,7 +579,10 @@ class Cap2Net(nn.Module):
                          (0, 0, j + 1, 0))
             c = torch.complex(re.to(spec.real.dtype), im.to(spec.real.dtype))
             out = out + c * prev
-        return gain * out
+        out = gain * out
+        if observation_adding > 0.0:
+            out = (1.0 - observation_adding) * out + observation_adding * spec
+        return out
 
     # ------------------------------------------------------------------
     def param_counts(self):

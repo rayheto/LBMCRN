@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -84,6 +85,10 @@ Status validate_config(const Config& config) noexcept {
   if (config.arena_bytes > static_cast<size_t>(INT_MAX)) {
     return Status::kInvalidArg;
   }
+  if (!std::isfinite(config.observation_adding) || config.observation_adding < 0.0f ||
+      config.observation_adding > 1.0f) {
+    return Status::kInvalidArg;
+  }
   return Status::kOk;
 }
 
@@ -93,6 +98,7 @@ struct Instance {
   Allocator allocator;
   void* self_mem = nullptr;
   HostWorkspace* workspace = nullptr;
+  float observation_adding = 0.0f;
   uint32_t frames = 0;
   bool initialized = false;
   bool flushed = false;
@@ -156,6 +162,7 @@ Status create_and_init(Instance** out_inst, const Config& config) noexcept {
   std::memset(workspace, 0, sizeof(HostWorkspace));
 
   inst->workspace = workspace;
+  inst->observation_adding = config.observation_adding;
   inst->frames = 0;
   inst->flushed = false;
   inst->primed = false;
@@ -292,6 +299,22 @@ Status copy_last_mask(const Instance* inst, int16_t* out_codes, size_t capacity,
   *out_count = 0;
   *out_exponent = 0;
   return Status::kUnsupported;
+}
+
+Status set_observation_adding(Instance* inst, float observation_adding) noexcept {
+  if (inst == nullptr || !inst->initialized) {
+    return Status::kNotInitialized;
+  }
+  if (!std::isfinite(observation_adding) || observation_adding < 0.0f ||
+      observation_adding > 1.0f) {
+    return Status::kInvalidArg;
+  }
+  inst->observation_adding = observation_adding;
+  return Status::kOk;
+}
+
+float get_observation_adding(const Instance* inst) noexcept {
+  return inst == nullptr ? 0.0f : inst->observation_adding;
 }
 
 uint32_t frames_processed(const Instance* inst) noexcept {
