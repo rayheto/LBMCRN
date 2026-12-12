@@ -161,7 +161,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);color:v
     <div class="tile"><div class="k">A · Raw + SenseVoice</div><div class="v">8.82%</div><div class="s">无回声 babble CER · 27/306</div></div>
     <div class="tile neg"><div class="k">B · 纯增强 OA0.0</div><div class="v">11.11%</div><div class="s">无回声 babble CER · 34/306</div></div>
     <div class="tile hl"><div class="k">C · OA=0.2</div><div class="v">5.56%</div><div class="s">无回声 babble CER · 17/306</div></div>
-    <div class="tile"><div class="k">C − A</div><div class="v">−3.38<span style="font-size:.55em"> pp</span></div><div class="s">p = 0.021 · 42 句 · 少错 10 字</div></div>
+    <div class="tile"><div class="k">C − A</div><div class="v">−3.27<span style="font-size:.55em"> pp</span></div><div class="s">p = 0.021 · 42 句 · 少错 10 字</div></div>
   </div>
 </header>
 
@@ -961,7 +961,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);color:v
 <section>
   <h2>怎么读，以及不能过度解读的地方</h2>
   <div class="notes">
-    <div class="note good"><b>能说的</b>无回声 babble 上，Frozen + OA0.2 把 CER 从 8.82% 降到 5.56%（−3.38pp，配对 bootstrap p=0.021，306 字少错 10 个）。OA=0.2/0.3/0.5 都优于 Raw，是一个平台而不是单点。</div>
+    <div class="note good"><b>能说的</b>无回声 babble 上，Frozen + OA0.2 把 CER 从 8.82% 降到 5.56%（−3.27pp，配对 bootstrap p=0.021，306 字少错 10 个）。OA=0.2/0.3/0.5 都优于 Raw，是一个平台而不是单点。</div>
     <div class="note warn"><b>不能夸大的</b>加上混响（54 句）后是 9.07% → 6.62%，p=0.053，只是边缘显著；混响子集本身完全没变（9.80% → 9.80%）。逐句符号检验是 8 好 / 2 坏 / 32 平，p=0.109。</div>
     <div class="note bad"><b>反例在这里</b><span class="mono">zh_0077</span>：Raw 全对，OA0.2 反而错 1 字、OA0.0 错 3 字。OA 不是无条件更好。</div>
     <div class="note warn"><b>选择偏差</b>OA=0.2 是在同一评测集上挑的最优值（post-hoc）；论文是在 dev 集调 ω。要当结论用，需在独立 test / 更大样本上复核。</div>
